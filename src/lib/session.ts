@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import type { NextRequest } from "next/server";
 
 import { db } from "@/db";
-import { participantSessions, studyTokens, taskRuns, tasks } from "@/db/schema";
+import { participantSessions, studyEvents, studyTokens, taskRuns, tasks } from "@/db/schema";
 import { STUDENT_SRS_TEMPLATE } from "@/lib/srs-template";
 import { ASSISTANT_MESSAGE_BUDGET, ASSISTANT_TOKEN_BUDGET } from "@/lib/assistant-config";
 
@@ -49,6 +49,7 @@ export async function startSession(token: string, acknowledged: boolean, noticeV
       assistantMessageBudget: ASSISTANT_MESSAGE_BUDGET,
       assistantTokenBudget: ASSISTANT_TOKEN_BUDGET,
     }).returning())[0];
+    await tx.insert(studyEvents).values({ sessionId: session.id, runId: run.id, eventType: "session_started" });
     return { session, run };
   });
   return { ...result, secret };

@@ -91,6 +91,11 @@ export async function sendAssistantMessage(input: {
         scaffold?.verificationPrompt ?? null, scaffold?.fallbackLevel ?? null],
     );
     row = inserted.rows[0];
+    await client.query(
+      `INSERT INTO study_events (session_id, run_id, event_type, request_id)
+       VALUES ($1, $2, 'user_message', $3)`,
+      [input.sessionId, input.runId, row.id],
+    );
     await client.query("COMMIT");
     if (overBudget) return { httpStatus: 429, body: {
       ...outcome(row), error: { code: "BUDGET_EXCEEDED", message: "Assistant budget exhausted." },
@@ -119,11 +124,28 @@ export async function sendAssistantMessage(input: {
     clearTimeout(timeout);
   }
 
-  const updated = await pool.query<StoredRequest>(
-    `UPDATE assistant_requests SET status = $2, reply_id = $3, reply_text = $4,
-       failure_code = $5, completed_at = now() WHERE id = $1 RETURNING *`,
-    [row.id, failure ? "failed" : "completed", reply ? randomUUID() : null, reply, failure],
-  );
-  row = updated.rows[0];
+  const completion = await pool.connect();
+  try {
+    await completion.query("BEGIN");
+    const updated = await completion.query<StoredRequest>(
+      `UPDATE assistant_requests SET status = $2, reply_id = $3, reply_text = $4,
+         failure_code = $5, completed_at = now() WHERE id = $1 RETURNING *`,
+      [row.id, failure ? "failed" : "completed", reply ? randomUUID() : null, reply, failure],
+    );
+    row = updated.rows[0];
+    if (row.reply_id) {
+      await completion.query(
+        `INSERT INTO study_events (session_id, run_id, event_type, request_id, reply_id)
+         VALUES ($1, $2, 'assistant_message', $3, $4)`,
+        [input.sessionId, input.runId, row.id, row.reply_id],
+      );
+    }
+    await completion.query("COMMIT");
+  } catch (error) {
+    await completion.query("ROLLBACK");
+    throw error;
+  } finally {
+    completion.release();
+  }
   return { httpStatus: failure ? 503 : 201, body: outcome(row) };
 }

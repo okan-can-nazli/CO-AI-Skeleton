@@ -141,6 +141,28 @@ export const srsSnapshots = pgTable("srs_snapshots", {
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 }, (table) => [uniqueIndex("srs_snapshots_run_revision_unique").on(table.runId, table.revision)]);
 
+export const suggestionDecisions = pgTable("suggestion_decisions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sessionId: uuid("session_id").notNull().references(() => participantSessions.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").notNull().references(() => taskRuns.id, { onDelete: "cascade" }),
+  requestId: uuid("request_id").notNull().references(() => assistantRequests.id, { onDelete: "cascade" }),
+  replyId: uuid("reply_id").notNull(),
+  action: text("action").notNull(),
+  srsRevision: integer("srs_revision").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("suggestion_decisions_run_reply_unique").on(table.runId, table.replyId)]);
+
+export const studyEvents = pgTable("study_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sessionId: uuid("session_id").notNull().references(() => participantSessions.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").notNull().references(() => taskRuns.id, { onDelete: "cascade" }),
+  eventType: text("event_type").notNull(),
+  requestId: uuid("request_id").references(() => assistantRequests.id, { onDelete: "cascade" }),
+  replyId: uuid("reply_id"),
+  decisionId: uuid("decision_id").references(() => suggestionDecisions.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
 export type Task = typeof tasks.$inferSelect;
 export type Draft = typeof drafts.$inferSelect;
 export type SrsDocument = typeof srsDocuments.$inferSelect;

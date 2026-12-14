@@ -52,6 +52,12 @@ export default defineConfig({
       dependencies: ["baseline-session"],
       use: { storageState: baselineSession },
     },
+    {
+      name: "mvp-6",
+      testMatch: "mvp-6-suggestion-decisions.spec.ts",
+      dependencies: ["baseline-session", "mvp-4", "mvp-5"],
+      use: { storageState: baselineSession },
+    },
   ],
   webServer: {
     command: "npm run dev -- --hostname 127.0.0.1 --port 3100",

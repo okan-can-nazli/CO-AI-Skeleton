@@ -50,6 +50,13 @@
       "when": 1795701956682,
       "tag": "0006_mvp5_c3_scaffolds",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795701956683,
+      "tag": "0007_mvp6_decisions_events",
+      "breakpoints": true
     }
   ]
 }

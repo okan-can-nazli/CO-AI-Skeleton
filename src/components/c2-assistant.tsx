@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 type Message = { id: string; role: "user" | "assistant"; text: string; timestamp: string };
+type Decision = { replyId: string; action: "accept" | "reject" | "revise"; srsRevision: number };
 
 export function C2Assistant({ runId, condition = "C2" }: { runId: string; condition?: "C2" | "C3" }) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -10,6 +11,8 @@ export function C2Assistant({ runId, condition = "C2" }: { runId: string; condit
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(1);
+  const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+  const [decisionPending, setDecisionPending] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -23,6 +26,13 @@ export function C2Assistant({ runId, condition = "C2" }: { runId: string; condit
         return [...data.messages, ...current.filter((message) => !loadedIds.has(message.id))];
       }))
       .catch(() => { if (!controller.signal.aborted) setNotice("Conversation could not be loaded."); });
+    fetch("/api/suggestions/decisions", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Decisions could not be loaded.");
+        return response.json() as Promise<{ decisions: Decision[] }>;
+      })
+      .then((data) => setDecisions(Object.fromEntries(data.decisions.map((decision) => [decision.replyId, decision]))))
+      .catch(() => { if (!controller.signal.aborted) setNotice("Decisions could not be loaded."); });
     return () => controller.abort();
   }, [runId]);
 
@@ -53,6 +63,23 @@ export function C2Assistant({ runId, condition = "C2" }: { runId: string; condit
     } finally { setSending(false); }
   };
 
+  const decide = async (replyId: string, action: Decision["action"]) => {
+    if (decisionPending || decisions[replyId]) return;
+    setDecisionPending(replyId);
+    setNotice("");
+    try {
+      const response = await fetch("/api/suggestions/decisions", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ version: 1, taskRunId: runId, replyId, action }),
+      });
+      const data = await response.json() as { decision?: Decision; error?: string };
+      if (!response.ok || !data.decision) throw new Error(data.error ?? "Decision could not be saved.");
+      setDecisions((current) => ({ ...current, [replyId]: data.decision! }));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Decision could not be saved.");
+    } finally { setDecisionPending(null); }
+  };
+
   return (
     <section aria-label="AI assistant" className="mb-7 border-b border-[#e1e6ed] pb-7">
       <h2 className="text-lg font-semibold text-[#172f51]">AI assistant</h2>
@@ -64,6 +91,16 @@ export function C2Assistant({ runId, condition = "C2" }: { runId: string; condit
           <article className="rounded-md bg-[#f6f8fb] p-3 text-sm" data-testid={`assistant-${message.role}-message`} key={message.id}>
             <p className="mb-1 text-[10px] font-semibold uppercase text-[#667085]">{message.role === "user" ? "You" : "AI assistant"}</p>
             <p className="whitespace-pre-wrap">{message.text}</p>
+            {message.role === "assistant" ? <div className="mt-3 border-t border-[#e1e6ed] pt-2">
+              {decisions[message.id] ? <p className="text-xs text-[#526277]" data-testid="suggestion-decision">
+                Decision: {decisions[message.id].action} · SRS revision {decisions[message.id].srsRevision}
+              </p> : <div className="flex flex-wrap gap-2" aria-label="Suggestion decision">
+                {(["accept", "reject", "revise"] as const).map((action) =>
+                  <button className="rounded border border-[#aab8ca] bg-white px-2 py-1 text-xs text-[#172f51] disabled:opacity-50"
+                    disabled={decisionPending !== null} key={action} onClick={() => void decide(message.id, action)}
+                    type="button" aria-label={`${action} suggestion`}>{action[0].toUpperCase() + action.slice(1)}</button>)}
+              </div>}
+            </div> : null}
           </article>
         ))}
       </div>
