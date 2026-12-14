@@ -1,0 +1,50 @@
+name: CI-0 Skeleton CI
+
+on:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.7-alpine
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: coai
+          POSTGRES_PASSWORD: coai_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coai -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://coai:coai_ci_password@localhost:5432/coai_test
+      POSTGRES_ADMIN_URL: postgresql://coai:coai_ci_password@localhost:5432/postgres
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      - name: Create empty coai_test database
+        run: npm run db:test:prepare
+      - name: Apply migrations
+        run: npm run db:migrate
+      - name: Seed synthetic task
+        run: npm run db:seed
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Run baseline browser tests
+        run: npm run test:e2e
