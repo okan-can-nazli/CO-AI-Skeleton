@@ -85,6 +85,17 @@ function Run-Checks([string]$jobId) {
   return $true
 }
 function Test-TestIntegrity([string]$jobId) {
+  & git.exe -C $repo diff --quiet ab6ace6 -- tests/e2e/srs-editor.spec.ts
+  if ($LASTEXITCODE -ne 0) { Write-Log 'BLOCK baseline Playwright test file changed'; return $false }
+  & git.exe -C $repo diff --quiet HEAD -- scripts/mvp-manifest.json scripts/run-mvp.ps1
+  if ($LASTEXITCODE -ne 0) { Write-Log 'BLOCK runner or manifest changed by job'; return $false }
+  if ($jobId -eq 'CI-0') {
+    $paths = @(& git.exe -C $repo status --porcelain=v1 --untracked-files=all | ForEach-Object { $_.Substring(3) })
+    if (@($paths | Where-Object { -not $_.StartsWith('.github/workflows/') }).Count -gt 0) {
+      Write-Log "BLOCK CI-0 changed non-workflow paths: $($paths -join ', ')"
+      return $false
+    }
+  }
   $deleted = @(& git.exe -C $repo diff --name-only --diff-filter=D HEAD -- tests)
   if ($deleted.Count -gt 0) { Write-Log "BLOCK deleted tests: $($deleted -join ', ')"; return $false }
   $baseline = @(
@@ -153,10 +164,11 @@ Read AGENTS.md and the relevant Next.js version documentation before changing co
       if ($attempt -eq 0) { $prompt = $basePrompt }
       else { $prompt = "$basePrompt`nPrevious attempt did not pass runner verification. Inspect the .mvp-runner logs for $currentJob and fix the concrete failure without deleting tests or weakening acceptance. This is correction round $attempt of 2." }
       Set-Content -LiteralPath $promptPath -Value $prompt -Encoding UTF8
-      if (-not (Invoke-Logged "$currentJob-codex-$attempt" 'codex.cmd' 'exec --sandbox workspace-write -' ([int]$job.timeoutMinutes) $promptPath)) {
+      $codexOk = Invoke-Logged "$currentJob-codex-$attempt" 'codex.cmd' 'exec --sandbox workspace-write -' ([int]$job.timeoutMinutes) $promptPath
+      if (-not $codexOk) {
         Write-Log "Codex attempt $attempt failed for $currentJob"
       }
-      if ((Test-TestIntegrity $currentJob) -and (Run-Checks $currentJob)) { $passed = $true; break }
+      if ($codexOk -and (Test-TestIntegrity $currentJob) -and (Run-Checks $currentJob)) { $passed = $true; break }
       Write-Log "CHECK FAILURE $currentJob attempt=$attempt"
     }
     if (-not $passed) { throw "BLOCKED $currentJob after two correction rounds." }
