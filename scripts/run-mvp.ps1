@@ -29,6 +29,8 @@ $missing = @($required | Where-Object { -not (Get-Command $_ -ErrorAction Silent
 $dockerAvailable = [bool](Get-Command docker.exe -ErrorAction SilentlyContinue)
 $pgBin = 'C:\Program Files\PostgreSQL\17\bin'
 $localPostgresAvailable = (Test-Path (Join-Path $pgBin 'pg_ctl.exe')) -and (Test-Path (Join-Path $pgBin 'initdb.exe'))
+$codexPackaged = 'C:\Program Files\WindowsApps\OpenAI.Codex_26.1209.5187.0_x64__2p2nqsd0c76g0\app\resources\codex.exe'
+$codexBin = if (Test-Path $codexPackaged) { $codexPackaged } else { 'codex.cmd' }
 if ($DryRun) {
   Write-Host "Worktree: $repo"
   Write-Host "Branch: $(git -C $repo branch --show-current)"
@@ -95,7 +97,8 @@ function Test-TestIntegrity([string]$jobId) {
   if ($LASTEXITCODE -ne 0) { Write-Log 'BLOCK runner or manifest changed by job'; return $false }
   if ($jobId -eq 'CI-0') {
     $paths = @(& git.exe -C $repo status --porcelain=v1 --untracked-files=all | ForEach-Object { $_.Substring(3) })
-    if (@($paths | Where-Object { -not $_.StartsWith('.github/workflows/') }).Count -gt 0) {
+    $workflows = @(Get-ChildItem (Join-Path $repo '.github/workflows') -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.yml', '.yaml') })
+    if ($workflows.Count -eq 0 -or $paths.Count -eq 0 -or @($paths | Where-Object { -not $_.StartsWith('.github/workflows/') }).Count -gt 0) {
       Write-Log "BLOCK CI-0 changed non-workflow paths: $($paths -join ', ')"
       return $false
     }
@@ -127,7 +130,7 @@ try {
   if ($missing.Count) { throw "Missing prerequisites: $($missing -join ', '). Install them before -Resume." }
   if (-not $dockerAvailable -and -not $localPostgresAvailable) { throw 'Neither Docker nor local PostgreSQL 17 is available.' }
   if (-not (Invoke-Logged 'node-version' 'node.exe' '--version' 1)) { throw 'Node is unavailable.' }
-  if (-not (Invoke-Logged 'codex-version' 'codex.cmd' '--version' 1)) { throw 'Codex CLI is unavailable.' }
+  if (-not (Invoke-Logged 'codex-version' $codexBin '--version' 1)) { throw 'Codex CLI is unavailable.' }
 
   if (Test-Path $checkpointPath) {
     if (-not $Resume) { throw 'Checkpoint exists. Use -Resume to continue.' }
@@ -192,11 +195,17 @@ Read AGENTS.md and the relevant Next.js version documentation before changing co
       if ($attempt -eq 0) { $prompt = $basePrompt }
       else { $prompt = "$basePrompt`nPrevious attempt did not pass runner verification. Inspect the .mvp-runner logs for $currentJob and fix the concrete failure without deleting tests or weakening acceptance. This is correction round $attempt of 2." }
       Set-Content -LiteralPath $promptPath -Value $prompt -Encoding UTF8
-      $codexOk = Invoke-Logged "$currentJob-codex-$attempt" 'codex.cmd' 'exec --sandbox workspace-write -' ([int]$job.timeoutMinutes) $promptPath
+      # CLI rejects --sandbox together with --approve-for-me. The latter selects workspace-write
+      # and routes Windows sandbox startup failures through automatic review.
+      $codexOk = Invoke-Logged "$currentJob-codex-$attempt" $codexBin 'exec --approve-for-me -' ([int]$job.timeoutMinutes) $promptPath
       if (-not $codexOk) {
         Write-Log "Codex attempt $attempt failed for $currentJob"
       }
-      if ($codexOk -and (Test-TestIntegrity $currentJob) -and (Run-Checks $currentJob)) { $passed = $true; break }
+      if ($codexOk -and (Test-TestIntegrity $currentJob) -and (Run-Checks $currentJob)) {
+        & git.exe -C $repo restore -- docs/evidence
+        if ($LASTEXITCODE -ne 0) { throw 'Could not restore generated test evidence.' }
+        if (Test-TestIntegrity $currentJob) { $passed = $true; break }
+      }
       Write-Log "CHECK FAILURE $currentJob attempt=$attempt"
     }
     if (-not $passed) { throw "BLOCKED $currentJob after two correction rounds." }
