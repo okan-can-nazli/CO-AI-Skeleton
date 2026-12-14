@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       ...workspace,
+      condition: current.session.condition,
       document: workspace.document
         ? {
             ...workspace.document,

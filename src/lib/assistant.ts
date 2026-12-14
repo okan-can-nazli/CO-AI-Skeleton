@@ -28,7 +28,7 @@ const outcome = (row: StoredRequest) => ({
 
 export async function sendAssistantMessage(input: {
   sessionId: string; runId: string; model: string; messageBudget: number; tokenBudget: number;
-  clientMessageId: string; text: string;
+  clientMessageId: string; text: string; directAnswer: boolean;
 }) {
   const client = await pool.connect();
   let row: StoredRequest;
@@ -93,7 +93,8 @@ export async function sendAssistantMessage(input: {
   let reply: string | null = null;
   let failure: string | null = null;
   try {
-    const result = await fakeProvider.generate({ text: input.text, model: input.model, signal: controller.signal });
+    const result = await fakeProvider.generate({ text: input.text, model: input.model,
+      directAnswer: input.directAnswer, signal: controller.signal });
     if (controller.signal.aborted) throw controller.signal.reason;
     if (result.status !== "completed" || !result.text.trim()) throw new Error("INVALID_REPLY");
     reply = result.text;
