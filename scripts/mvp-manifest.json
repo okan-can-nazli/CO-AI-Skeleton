@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "source": {
+    "document": "C:/Users/swind/Downloads/SENG491_Group11_SRS_v1.2.pdf",
+    "baseline": "Prior chat backlog CI-0 and MVP-1 through MVP-9; SRS v1.2 sections 3.2 and 3.3 checked against the attached PDF",
+    "mode": "Synthetic internal test only; no live student data or real provider key"
+  },
+  "jobs": [
+    {
+      "id": "CI-0",
+      "title": "Skeleton CI",
+      "references": ["README Verification", "package.json scripts", "tests/e2e/srs-editor.spec.ts"],
+      "dependsOn": [],
+      "scope": "Add only CI for npm ci, lint, typecheck, build, empty coai_test migration, synthetic seed and Playwright. Preserve the five existing browser tests.",
+      "outOfScope": ["Product features", "deployment", "real provider credentials"],
+      "given": "A clean CI runner with empty coai_test PostgreSQL",
+      "when": "The workflow runs on a pull request",
+      "then": "All prescribed commands run in order and the workflow fails if any baseline browser test fails",
+      "timeoutMinutes": 60
+    },
+    {
+      "id": "MVP-1",
+      "title": "Session, token and data isolation",
+      "references": ["FR-01", "FR-02", "FR-03", "FR-04", "FR-05", "FR-06"],
+      "dependsOn": ["CI-0"],
+      "scope": "Synthetic token, notice acknowledgement, pseudonymous session, server-pinned C2/C3 assignment and task-run ownership. Manual condition selection only in marked internal test mode.",
+      "outOfScope": ["Staff UI", "real recruitment", "live study activation"],
+      "given": "Two issued synthetic tokens assigned to different conditions",
+      "when": "Participants start sessions and request each other's task-run API or change condition client-side",
+      "then": "Each sees only its own task and cross-session or condition-tampering requests are rejected",
+      "timeoutMinutes": 90
+    },
+    {
+      "id": "MVP-2",
+      "title": "Session-bound autosave and revisions",
+      "references": ["FR-07", "FR-08", "FR-09"],
+      "dependsOn": ["MVP-1"],
+      "scope": "Extend the existing editor with task-run persistence, five-second inactivity autosave, at most one save per fifteen seconds, identical-hash skipping, acknowledged snapshots, checkpoint and unsent-change warning/recovery.",
+      "outOfScope": ["Rebuilding the five-section editor", "rich text", "new SRS template"],
+      "given": "A session-bound SRS with changed content",
+      "when": "The participant pauses, reloads or encounters a failed save",
+      "then": "The latest acknowledged version restores, unsent text remains distinguishable, and duplicate unchanged snapshots are not created",
+      "timeoutMinutes": 90
+    },
+    {
+      "id": "MVP-3",
+      "title": "Shared assistant transport and mock adapter",
+      "references": ["FR-10", "FR-15", "PER-04", "SRS 3.1 IF-03"],
+      "dependsOn": ["MVP-1"],
+      "scope": "Server-only provider-neutral adapter with deterministic fake provider, durable user message before call, request-ID idempotency, timeout, rate limit and equal frozen budgets. No real key is needed.",
+      "outOfScope": ["C2 direct-answer policy", "C3 scaffold policy", "real provider activation"],
+      "given": "A valid session and client message ID",
+      "when": "A request is retried or the fake provider times out",
+      "then": "The user message remains, a completed retry does not call the provider twice, and timeout or budget failure is reported without losing the SRS",
+      "timeoutMinutes": 90
+    },
+    {
+      "id": "MVP-4",
+      "title": "C2 Outsourcing",
+      "references": ["FR-11", "SRS 3.2.1.2", "SRS Figure 11"],
+      "dependsOn": ["MVP-2", "MVP-3"],
+      "scope": "Direct-answer C2 policy and participant flow using the fake provider, pinned model identity and resource limits.",
+      "outOfScope": ["C3 hint ladder", "automatic insertion into SRS"],
+      "given": "A synthetic C2 session",
+      "when": "The participant asks for SRS help",
+      "then": "A direct suggestion can be displayed while the pinned provider identity and budget remain unchanged",
+      "timeoutMinutes": 90
+    },
+    {
+      "id": "MVP-5",
+      "title": "C3 Offloading",
+      "references": ["FR-12", "FR-13", "SRS 3.2.1.2", "SRS Figure 10"],
+      "dependsOn": ["MVP-2", "MVP-3"],
+      "scope": "Draft-first scaffold, hint levels, justification/verification prompt and persisted C3-only rule metadata using the fake provider.",
+      "outOfScope": ["C2 direct solutions", "full-solution level"],
+      "given": "A synthetic C3 session",
+      "when": "The participant requests help or repeatedly requests a full document",
+      "then": "The selected scaffold rule is recorded and the full-solution level remains disabled",
+      "timeoutMinutes": 90
+    },
+    {
+      "id": "MVP-6",
+      "title": "Suggestion decisions and minimal event trail",
+      "references": ["FR-14", "SRS 3.2.1.2"],
+      "dependsOn": ["MVP-4", "MVP-5"],
+      "scope": "Record accept, reject and revise decisions linked to suggestion source and document revision. Store minimal session, message and decision events.",
+      "outOfScope": ["Researcher replay UI", "ENA", "behavioural analytics"],
+      "given": "An identifiable assistant suggestion in either condition",
+      "when": "The participant accepts, rejects or revises it",
+      "then": "Exactly the explicit action is recorded with its source and SRS revision, and mere copying is not inferred as acceptance",
+      "timeoutMinutes": 90
+    },
+    {
+      "id": "MVP-7",
+      "title": "Preview and locked submission",
+      "references": ["FR-17"],
+      "dependsOn": ["MVP-2"],
+      "scope": "Preview, explicit confirmation, atomic final snapshot/submission/event, immutable lock and idempotent receipt.",
+      "outOfScope": ["PDF export", "staff approval", "automated grading"],
+      "given": "An editable session SRS",
+      "when": "The participant confirms submission, retries it and then attempts another edit",
+      "then": "The same receipt is returned for retry and post-submission writes are rejected",
+      "timeoutMinutes": 90
+    },
+    {
+      "id": "MVP-8",
+      "title": "AI-free assessment task",
+      "references": ["FR-16"],
+      "dependsOn": ["MVP-2", "MVP-3", "MVP-7"],
+      "scope": "Separate synthetic assessment scenario with SRS authoring and submission while assistant UI and API are disabled by the server.",
+      "outOfScope": ["Survey instrument", "automatic scoring", "third treatment group"],
+      "given": "A session at its AI-free assessment stage",
+      "when": "The participant edits/submits or directly calls the assistant API",
+      "then": "Authoring and submission work, but assistant UI is absent and the API rejects the call",
+      "timeoutMinutes": 90
+    },
+    {
+      "id": "MVP-9",
+      "title": "Synthetic end-to-end MVP gate",
+      "references": ["FR-05", "FR-09", "FR-10", "FR-11", "FR-12", "FR-13", "FR-14", "FR-15", "FR-16", "FR-17", "SRS 3.2.1"],
+      "dependsOn": ["MVP-6", "MVP-7", "MVP-8"],
+      "scope": "Playwright coverage for separate C2 and C3 token-to-assessment journeys with fake provider, plus cross-session isolation and AI-free API denial. Document setup and limits.",
+      "outOfScope": ["Live students", "real API key", "push", "merge", "deploy", "research export"],
+      "given": "Two synthetic tokens and an empty coai_test database",
+      "when": "C2 and C3 each run token to SRS save to AI to decision to locked submission to AI-free task",
+      "then": "Both journeys, cross-session isolation and assistant API denial in assessment pass under the fake provider",
+      "timeoutMinutes": 120
+    }
+  ]
+}

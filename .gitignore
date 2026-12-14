@@ -17,4 +17,5 @@ output/
 *.pptx
 *.drawio*.html
 npm-debug.log*
+.mvp-runner/
 .DS_Store

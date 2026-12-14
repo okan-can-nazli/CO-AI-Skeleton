@@ -1,0 +1,178 @@
+param(
+  [switch]$DryRun,
+  [switch]$Resume
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$manifestPath = Join-Path $PSScriptRoot 'mvp-manifest.json'
+$manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$jobs = @($manifest.jobs)
+$jobIds = @($jobs | ForEach-Object { $_.id })
+if ($jobs.Count -ne 10 -or $jobIds[0] -ne 'CI-0' -or (@($jobIds | Select-Object -Unique)).Count -ne 10) {
+  throw 'Manifest must contain unique CI-0 and MVP-1 through MVP-9 jobs.'
+}
+foreach ($job in $jobs) {
+  foreach ($dependency in $job.dependsOn) {
+    if ($jobIds -notcontains $dependency -or [array]::IndexOf($jobIds, $dependency) -ge [array]::IndexOf($jobIds, $job.id)) {
+      throw "Invalid dependency $dependency for $($job.id)."
+    }
+  }
+  if (-not $job.references -or -not $job.given -or -not $job.when -or -not $job.then -or -not $job.outOfScope) {
+    throw "Incomplete manifest entry $($job.id)."
+  }
+}
+
+$required = @('codex.cmd', 'node.exe', 'npm.cmd', 'git.exe', 'docker.exe')
+$missing = @($required | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
+if ($DryRun) {
+  Write-Host "Worktree: $repo"
+  Write-Host "Branch: $(git -C $repo branch --show-current)"
+  Write-Host "Jobs: $($jobIds -join ' -> ')"
+  Write-Host "Prerequisites missing: $(if ($missing.Count) { $missing -join ', ' } else { 'none' })"
+  Write-Host 'Dry-run: no Codex, database, test, commit or network action was started.'
+  exit 0
+}
+
+$stateDir = Join-Path $repo '.mvp-runner'
+New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
+$logPath = Join-Path $stateDir 'runner.log'
+$checkpointPath = Join-Path $stateDir 'checkpoint.json'
+$lockPath = Join-Path $stateDir 'runner.lock'
+$lock = $null
+$currentJob = 'PRECHECK'
+function Write-Log([string]$message) {
+  $line = "$(Get-Date -Format o) $message"
+  Add-Content -LiteralPath $logPath -Value $line -Encoding UTF8
+  Write-Host $line
+}
+function Invoke-Logged([string]$label, [string]$file, [string]$arguments, [int]$timeoutMinutes, [string]$inputFile = '') {
+  $stamp = "$(Get-Date -Format yyyyMMdd-HHmmss)-$($label -replace '[^a-zA-Z0-9-]', '-')"
+  $stdout = Join-Path $stateDir "$stamp.stdout.log"
+  $stderr = Join-Path $stateDir "$stamp.stderr.log"
+  Write-Log "START $label :: $file $arguments"
+  $options = @{
+    FilePath = $file
+    ArgumentList = $arguments
+    WorkingDirectory = $repo
+    RedirectStandardOutput = $stdout
+    RedirectStandardError = $stderr
+    PassThru = $true
+    WindowStyle = 'Hidden'
+  }
+  if ($inputFile) { $options.RedirectStandardInput = $inputFile }
+  $process = Start-Process @options
+  $finished = $process.WaitForExit($timeoutMinutes * 60000)
+  if (-not $finished) {
+    & taskkill.exe /PID $process.Id /T /F | Out-Null
+    Write-Log "TIMEOUT $label pid=$($process.Id) stdout=$stdout stderr=$stderr"
+    return $false
+  }
+  Write-Log "EXIT $label code=$($process.ExitCode) stdout=$stdout stderr=$stderr"
+  return ($process.ExitCode -eq 0)
+}
+function Run-Checks([string]$jobId) {
+  $checks = @(
+    @('lint', 'run lint', 15),
+    @('typecheck', 'run typecheck', 15),
+    @('build', 'run build', 20),
+    @('playwright', 'run test:e2e', 30)
+  )
+  foreach ($check in $checks) {
+    if (-not (Invoke-Logged "$jobId-$($check[0])" 'npm.cmd' $check[1] $check[2])) { return $false }
+  }
+  return $true
+}
+function Test-TestIntegrity([string]$jobId) {
+  $deleted = @(& git.exe -C $repo diff --name-only --diff-filter=D HEAD -- tests)
+  if ($deleted.Count -gt 0) { Write-Log "BLOCK deleted tests: $($deleted -join ', ')"; return $false }
+  $baseline = @(
+    'tracks real section progress and restores the saved document',
+    'adds, edits, deletes, and validates requirements by code',
+    'keeps unsaved content visible when saving fails',
+    'server rejects duplicate codes and unknown section IDs',
+    'server reopens changed completed content even when the client claims completed'
+  )
+  $original = Get-Content -LiteralPath (Join-Path $repo 'tests/e2e/srs-editor.spec.ts') -Raw
+  foreach ($name in $baseline) {
+    if (-not $original.Contains($name)) { Write-Log "BLOCK baseline test removed: $name"; return $false }
+  }
+  if ($jobId -ne 'CI-0') {
+    $matching = @(Get-ChildItem (Join-Path $repo 'tests/e2e') -Filter '*.spec.ts' -Recurse | Select-String -Pattern ([regex]::Escape($jobId)))
+    if ($matching.Count -eq 0) { Write-Log "BLOCK acceptance test marker missing for $jobId"; return $false }
+  }
+  return $true
+}
+
+try {
+  $lock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  Write-Log "RUNNER pid=$PID branch=$(git -C $repo branch --show-current)"
+  if ((& git.exe -C $repo branch --show-current) -ne 'mvp/auto') { throw 'Expected mvp/auto branch.' }
+  if ($missing.Count) { throw "Missing prerequisites: $($missing -join ', '). Install them before -Resume." }
+  if (-not (Invoke-Logged 'docker-info' 'docker.exe' 'info' 2)) { throw 'Docker daemon is unavailable.' }
+  if (-not (Invoke-Logged 'node-version' 'node.exe' '--version' 1)) { throw 'Node is unavailable.' }
+  if (-not (Invoke-Logged 'codex-version' 'codex.cmd' '--version' 1)) { throw 'Codex CLI is unavailable.' }
+
+  if (Test-Path $checkpointPath) {
+    if (-not $Resume) { throw 'Checkpoint exists. Use -Resume to continue.' }
+    $checkpoint = Get-Content $checkpointPath -Raw | ConvertFrom-Json
+  } else {
+    $checkpoint = [pscustomobject]@{ branch = 'mvp/auto'; completed = @(); commits = @{} }
+  }
+  if ($checkpoint.branch -ne 'mvp/auto') { throw 'Checkpoint branch mismatch.' }
+  $completed = [Collections.Generic.HashSet[string]]::new()
+  foreach ($id in $checkpoint.completed) { [void]$completed.Add([string]$id) }
+
+  $env:POSTGRES_DB = 'coai_test'
+  $env:DATABASE_URL = 'postgresql://coai:coai_local_password@127.0.0.1:5432/coai_test'
+  if (-not (Invoke-Logged 'postgres-start' 'docker.exe' 'compose -p coai-mvp-auto up -d --wait' 5)) { throw 'PostgreSQL container did not start.' }
+  if (-not (Invoke-Logged 'npm-ci' 'npm.cmd' 'ci' 20)) { throw 'npm ci failed.' }
+  if (-not (Invoke-Logged 'db-prepare' 'npm.cmd' 'run db:test:prepare' 5)) { throw 'coai_test preparation failed.' }
+  if (-not (Invoke-Logged 'db-migrate' 'npm.cmd' 'run db:migrate' 5)) { throw 'coai_test migration failed.' }
+  if (-not (Invoke-Logged 'db-seed' 'npm.cmd' 'run db:seed' 5)) { throw 'Synthetic seed failed.' }
+  if (-not (Invoke-Logged 'browser-install' 'npx.cmd' 'playwright install chromium' 15)) { throw 'Playwright Chromium install failed.' }
+
+  foreach ($job in $jobs) {
+    $currentJob = [string]$job.id
+    if ($completed.Contains($currentJob)) { Write-Log "SKIP completed $currentJob"; continue }
+    foreach ($dependency in $job.dependsOn) {
+      if (-not $completed.Contains([string]$dependency)) { throw "Dependency $dependency incomplete for $currentJob." }
+    }
+    $basePrompt = @"
+Implement exactly one manifest job: $currentJob — $($job.title).
+Source references: $($job.references -join ', '). The SRS source path is $($manifest.source.document). If an interpretation is unclear, inspect that document and report the ambiguity; do not invent requirements.
+Scope: $($job.scope)
+Out of scope: $($job.outOfScope -join '; ')
+Acceptance: Given $($job.given); When $($job.when); Then $($job.then).
+Read AGENTS.md and the relevant Next.js version documentation before changing code. Add meaningful Playwright acceptance coverage with $currentJob in the test name; CI-0 instead adds only the CI workflow. Preserve all existing tests and never weaken acceptance criteria. Use only synthetic data and fake AI. Do not push, merge, deploy or use real keys. Do not commit; the runner owns tests and commit. Finish with a brief change summary.
+"@
+    $passed = $false
+    for ($attempt = 0; $attempt -le 2; $attempt++) {
+      $promptPath = Join-Path $stateDir "$currentJob-attempt-$attempt.prompt.txt"
+      if ($attempt -eq 0) { $prompt = $basePrompt }
+      else { $prompt = "$basePrompt`nPrevious attempt did not pass runner verification. Inspect the .mvp-runner logs for $currentJob and fix the concrete failure without deleting tests or weakening acceptance. This is correction round $attempt of 2." }
+      Set-Content -LiteralPath $promptPath -Value $prompt -Encoding UTF8
+      if (-not (Invoke-Logged "$currentJob-codex-$attempt" 'codex.cmd' 'exec --sandbox workspace-write -' ([int]$job.timeoutMinutes) $promptPath)) {
+        Write-Log "Codex attempt $attempt failed for $currentJob"
+      }
+      if ((Test-TestIntegrity $currentJob) -and (Run-Checks $currentJob)) { $passed = $true; break }
+      Write-Log "CHECK FAILURE $currentJob attempt=$attempt"
+    }
+    if (-not $passed) { throw "BLOCKED $currentJob after two correction rounds." }
+    if (-not (Invoke-Logged "$currentJob-git-add" 'git.exe' 'add -A' 2)) { throw "git add failed for $currentJob." }
+    if (-not (Invoke-Logged "$currentJob-git-commit" 'git.exe' "commit -m $currentJob" 2)) { throw "git commit failed for $currentJob." }
+    $hash = (& git.exe -C $repo rev-parse HEAD).Trim()
+    [void]$completed.Add($currentJob)
+    $checkpoint = [pscustomobject]@{ branch = 'mvp/auto'; completed = @($completed); lastJob = $currentJob; lastCommit = $hash; updatedAt = (Get-Date -Format o) }
+    $checkpoint | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $checkpointPath -Encoding UTF8
+    Write-Log "CHECKPOINT $currentJob commit=$hash"
+  }
+  Write-Log 'MVP GATE PASSED: all ten jobs completed.'
+  exit 0
+} catch {
+  Write-Log "BLOCKED job=$currentJob branch=mvp/auto reason=$($_.Exception.Message) log=$logPath"
+  exit 1
+} finally {
+  if ($lock) { $lock.Dispose() }
+}
