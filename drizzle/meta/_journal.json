@@ -43,6 +43,13 @@
       "when": 1795701956681,
       "tag": "0005_mvp3_assistant",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795701956682,
+      "tag": "0006_mvp5_c3_scaffolds",
+      "breakpoints": true
     }
   ]
 }

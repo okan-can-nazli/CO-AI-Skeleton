@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 export const tasks = pgTable("tasks", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -54,6 +54,13 @@ export const assistantRequests = pgTable("assistant_requests", {
   failureCode: text("failure_code"),
   providerCalls: integer("provider_calls").notNull().default(0),
   reservedTokens: integer("reserved_tokens").notNull().default(0),
+  requestedHintLevel: integer("requested_hint_level"),
+  c3Rule: text("c3_rule"),
+  c3ScaffoldType: text("c3_scaffold_type"),
+  c3RequestClassification: text("c3_request_classification"),
+  c3PlanPresent: boolean("c3_plan_present"),
+  c3VerificationPrompt: text("c3_verification_prompt"),
+  c3FallbackLevel: integer("c3_fallback_level"),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
   completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
 }, (table) => [uniqueIndex("assistant_requests_run_client_unique").on(table.runId, table.clientMessageId)]);

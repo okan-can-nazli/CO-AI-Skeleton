@@ -663,7 +663,7 @@ export function Workspace() {
         </section>
 
         <aside className="border-t border-[#e1e6ed] bg-white px-5 py-6 xl:border-l xl:border-t-0" aria-label="Template guidance">
-          {workspace.condition === "C2" ? <C2Assistant runId={workspace.taskRun.id} /> : null}
+          <C2Assistant runId={workspace.taskRun.id} condition={workspace.condition} />
           <h2 className="text-lg font-semibold text-[#172f51]">Template guidance</h2>
           <p className="mt-1 text-xs text-[#667085]">Help for {activeDefinition.number}. {activeDefinition.title}</p>
           <div className="mt-7 rounded-md bg-[#f6f8fb] p-4">
