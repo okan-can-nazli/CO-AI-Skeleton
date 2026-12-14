@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3100";
+const baselineSession = "test-results/.auth/baseline.json";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -14,6 +15,20 @@ export default defineConfig({
     screenshot: "only-on-failure",
     ...devices["Desktop Chrome"],
   },
+  projects: [
+    { name: "mvp-1", testMatch: "mvp-1-session-isolation.spec.ts" },
+    {
+      name: "baseline-session",
+      testMatch: "baseline-auth.setup.ts",
+      dependencies: ["mvp-1"],
+    },
+    {
+      name: "baseline",
+      testMatch: "srs-editor.spec.ts",
+      dependencies: ["baseline-session"],
+      use: { storageState: baselineSession },
+    },
+  ],
   webServer: {
     command: "npm run dev -- --hostname 127.0.0.1 --port 3100",
     url: baseURL,

@@ -15,6 +15,20 @@
       "when": 1795701956677,
       "tag": "0001_template_srs_editor",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795701956678,
+      "tag": "0002_mvp1_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795701956679,
+      "tag": "0003_mvp1_document_ownership",
+      "breakpoints": true
     }
   ]
 }

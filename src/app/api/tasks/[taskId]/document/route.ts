@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 
 import { saveDocument } from "@/lib/workspace";
+import { currentSession } from "@/lib/session";
 import {
   documentPayloadSchema,
   MAX_REQUEST_BYTES,
@@ -13,6 +14,8 @@ type RouteContext = {
 };
 
 export async function PUT(request: NextRequest, context: RouteContext) {
+  const current = await currentSession(request);
+  if (!current) return NextResponse.json({ error: "Session required." }, { status: 401 });
   const declaredLength = Number(request.headers.get("content-length") ?? "0");
 
   if (Number.isFinite(declaredLength) && declaredLength > MAX_REQUEST_BYTES) {
@@ -28,8 +31,16 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "The request is too large." }, { status: 413 });
     }
 
-    const payload = documentPayloadSchema.parse(JSON.parse(rawBody));
-    const workspace = await saveDocument(taskId, payload);
+    const input = JSON.parse(rawBody);
+    if ((input.condition !== undefined && input.condition !== current.session.condition) ||
+        (input.taskRunId !== undefined && input.taskRunId !== current.run.id)) {
+      return NextResponse.json({ error: "Session assignment cannot be changed." }, { status: 403 });
+    }
+    if (taskId !== current.run.taskId) {
+      return NextResponse.json({ error: "Task run not found." }, { status: 404 });
+    }
+    const payload = documentPayloadSchema.parse(input);
+    const workspace = await saveDocument(taskId, current.run.id, current.session.id, payload);
 
     return NextResponse.json({
       document: workspace?.document

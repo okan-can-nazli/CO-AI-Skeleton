@@ -1,12 +1,19 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
 import { getWorkspace } from "@/lib/workspace";
+import { currentSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const workspace = await getWorkspace();
+    const current = await currentSession(request);
+    if (!current) return NextResponse.json({ error: "Session required." }, { status: 401 });
+    const requestedCondition = request.nextUrl.searchParams.get("condition");
+    if (requestedCondition && requestedCondition !== current.session.condition) {
+      return NextResponse.json({ error: "Condition is pinned to this session." }, { status: 403 });
+    }
+    const workspace = await getWorkspace(current.run.id);
 
     if (!workspace) {
       return NextResponse.json(

@@ -7,6 +7,39 @@ export const tasks = pgTable("tasks", {
   scenario: text("scenario").notNull(),
 });
 
+export const studyTokens = pgTable("study_tokens", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tokenHash: text("token_hash").notNull().unique(),
+  condition: text("condition").notNull(),
+  taskId: uuid("task_id").notNull().references(() => tasks.id),
+});
+
+export const participantSessions = pgTable("participant_sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  secretHash: text("secret_hash").notNull().unique(),
+  tokenId: uuid("token_id").notNull().unique().references(() => studyTokens.id),
+  participantId: uuid("participant_id").notNull().unique(),
+  condition: text("condition").notNull(),
+  noticeVersion: text("notice_version").notNull(),
+  noticeAcceptedAt: timestamp("notice_accepted_at", { withTimezone: true, mode: "date" }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
+export const taskRuns = pgTable("task_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sessionId: uuid("session_id").notNull().references(() => participantSessions.id),
+  taskId: uuid("task_id").notNull().references(() => tasks.id),
+  stage: text("stage").notNull().default("srs"),
+  taskOrder: integer("task_order").notNull().default(1),
+  protocolVersion: text("protocol_version").notNull(),
+  scenario: text("scenario").notNull(),
+  templateId: text("template_id").notNull(),
+  templateVersion: text("template_version").notNull(),
+  policyVersion: text("policy_version").notNull(),
+  modelConfig: text("model_config").notNull(),
+  plan: text("plan").notNull().default(""),
+});
+
 export const drafts = pgTable(
   "drafts",
   {
@@ -29,13 +62,14 @@ export const srsDocuments = pgTable(
     taskId: uuid("task_id")
       .notNull()
       .references(() => tasks.id, { onDelete: "cascade" }),
+    runId: uuid("run_id").references(() => taskRuns.id, { onDelete: "cascade" }),
     templateId: text("template_id").notNull(),
     templateVersion: text("template_version").notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
       .notNull()
       .defaultNow(),
   },
-  (table) => [uniqueIndex("srs_documents_task_id_unique").on(table.taskId)],
+  (table) => [uniqueIndex("srs_documents_run_id_unique").on(table.runId)],
 );
 
 export const srsSectionResponses = pgTable(

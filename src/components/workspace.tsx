@@ -30,6 +30,7 @@ type Requirement = {
 
 type WorkspacePayload = {
   task: { id: string; title: string; scenario: string };
+  taskRun: { id: string; plan: string; protocolVersion: string; templateVersion: string };
   template: {
     templateId: string;
     version: string;
@@ -105,6 +106,8 @@ export function Workspace() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [navigationView, setNavigationView] = useState<NavigationView>("outline");
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [plan, setPlan] = useState("");
+  const [planStatus, setPlanStatus] = useState("");
   const revisionRef = useRef(0);
 
   const applyWorkspace = useCallback((data: WorkspacePayload) => {
@@ -120,6 +123,7 @@ export function Workspace() {
     setRequirements(data.document?.requirements ?? []);
     setActiveSectionId((current) => current || data.template.sections[0]?.sectionId || "");
     setLastSavedAt(data.document?.updatedAt ?? null);
+    setPlan(data.taskRun.plan);
     setSaveState(data.document ? "saved" : "ready");
     setErrorMessage(null);
     revisionRef.current = 0;
@@ -344,6 +348,19 @@ export function Workspace() {
     );
   }, [lastSavedAt]);
 
+  const savePlan = async () => {
+    if (!workspace) return;
+    setPlanStatus("Saving plan…");
+    try {
+      const response = await fetch(`/api/task-runs/${workspace.taskRun.id}`, {
+        method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ plan }),
+      });
+      if (!response.ok) throw new Error("Plan could not be saved.");
+      setPlanStatus("Plan saved");
+    } catch { setPlanStatus("Plan could not be saved."); }
+  };
+
   if (!workspace || !activeDefinition || !activeResponse) {
     return (
       <main className="grid min-h-screen place-items-center bg-[#f6f8fb] px-6">
@@ -458,6 +475,11 @@ export function Workspace() {
               <p className="text-[11px] font-semibold tracking-wide text-[#667085]">TASK BRIEF</p>
               <h2 className="mt-4 text-lg font-semibold leading-6 text-[#172f51]">{workspace.task.title}</h2>
               <p className="mt-4 text-sm leading-6 text-[#667085]">{workspace.task.scenario}</p>
+              <label className="mt-5 block text-xs font-semibold" htmlFor="optional-plan">Optional plan</label>
+              <textarea id="optional-plan" data-testid="optional-plan" className="mt-2 w-full rounded border p-2 text-sm"
+                rows={4} maxLength={5000} value={plan} onChange={(event) => { setPlan(event.target.value); setPlanStatus(""); }} />
+              <button type="button" className="rounded border px-3 py-1 text-xs" onClick={savePlan}>Save plan</button>
+              <p role="status" className="mt-1 text-xs">{planStatus}</p>
               <p className="mt-7 text-xs font-semibold">Deliverable</p>
               <p className="mt-2 text-sm leading-6 text-[#667085]">An SRS with the five sections defined by template {workspace.template.version}.</p>
             </section>

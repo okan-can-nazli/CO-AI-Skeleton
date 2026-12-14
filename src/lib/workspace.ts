@@ -1,12 +1,13 @@
 import "server-only";
 
-import { asc, eq } from "drizzle-orm";
+import { asc, and, eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import {
   srsDocuments,
   srsRequirements,
   srsSectionResponses,
+  taskRuns,
   tasks,
 } from "@/db/schema";
 import { STUDENT_SRS_TEMPLATE } from "@/lib/srs-template";
@@ -21,24 +22,33 @@ function serializeSection(
   return JSON.stringify({ content, requirements });
 }
 
-export async function getWorkspace() {
-  const taskRows = await db.select().from(tasks).orderBy(asc(tasks.title)).limit(1);
-  const task = taskRows[0];
+export async function getWorkspace(runId: string) {
+  const run = (await db.select().from(taskRuns).where(eq(taskRuns.id, runId)).limit(1))[0];
+  if (!run || run.stage !== "srs") return null;
+  const taskRow = (await db.select().from(tasks).where(eq(tasks.id, run.taskId)).limit(1))[0];
+  const task = taskRow ? { ...taskRow, scenario: run.scenario } : null;
 
   if (!task) {
     return null;
   }
 
+  const publicRun = {
+    id: run.id, taskId: run.taskId, stage: run.stage, taskOrder: run.taskOrder,
+    protocolVersion: run.protocolVersion, scenario: run.scenario,
+    templateId: run.templateId, templateVersion: run.templateVersion,
+    policyVersion: run.policyVersion, modelConfig: run.modelConfig, plan: run.plan,
+  };
   const documentRows = await db
     .select()
     .from(srsDocuments)
-    .where(eq(srsDocuments.taskId, task.id))
+    .where(eq(srsDocuments.runId, run.id))
     .limit(1);
   const document = documentRows[0];
 
   if (!document) {
     return {
       task,
+      taskRun: publicRun,
       template: STUDENT_SRS_TEMPLATE,
       document: null,
       progress: { completed: 0, total: STUDENT_SRS_TEMPLATE.sections.length, percentage: 0 },
@@ -76,6 +86,7 @@ export async function getWorkspace() {
 
   return {
     task,
+    taskRun: publicRun,
     template: STUDENT_SRS_TEMPLATE,
     document: {
       id: document.id,
@@ -98,8 +109,15 @@ export async function getWorkspace() {
   };
 }
 
-export async function saveDocument(taskId: string, payload: DocumentPayload) {
+export async function saveDocument(taskId: string, runId: string, sessionId: string, payload: DocumentPayload) {
   await db.transaction(async (tx) => {
+    const run = (await tx.select().from(taskRuns).where(and(
+      eq(taskRuns.id, runId), eq(taskRuns.sessionId, sessionId), eq(taskRuns.taskId, taskId),
+    )).limit(1))[0];
+    if (!run || run.stage !== "srs") throw new Error("TASK_NOT_FOUND");
+    if (run.templateId !== payload.templateId || run.templateVersion !== payload.templateVersion) {
+      throw new Error("TEMPLATE_VERSION_MISMATCH");
+    }
     const taskRows = await tx
       .select({ id: tasks.id })
       .from(tasks)
@@ -113,7 +131,7 @@ export async function saveDocument(taskId: string, payload: DocumentPayload) {
       await tx
         .select()
         .from(srsDocuments)
-        .where(eq(srsDocuments.taskId, taskId))
+        .where(eq(srsDocuments.runId, runId))
         .limit(1)
     )[0];
 
@@ -123,6 +141,7 @@ export async function saveDocument(taskId: string, payload: DocumentPayload) {
           .insert(srsDocuments)
           .values({
             taskId,
+            runId,
             templateId: payload.templateId,
             templateVersion: payload.templateVersion,
           })
@@ -220,5 +239,5 @@ export async function saveDocument(taskId: string, payload: DocumentPayload) {
       .where(eq(srsDocuments.id, document.id));
   });
 
-  return getWorkspace();
+  return getWorkspace(runId);
 }

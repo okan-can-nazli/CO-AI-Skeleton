@@ -2,7 +2,7 @@
 
 This repository contains a working vertical slice of a template-based Software Requirements Specification (SRS) editor. It connects a Next.js App Router interface to route handlers and PostgreSQL, with schema validation and browser tests covering the core authoring flow.
 
-The skeleton deliberately excludes AI calls, authentication, staff tools, analytics, grading, submission locking, and `localStorage` persistence.
+The skeleton excludes AI calls, staff tools, analytics, grading, submission locking, and `localStorage` persistence. MVP-1 adds synthetic token sessions and server-side task-run ownership.
 
 ## What is implemented
 
@@ -15,6 +15,7 @@ The skeleton deliberately excludes AI calls, authentication, staff tools, analyt
 - Atomic PostgreSQL saves and reload restoration
 - UI and server validation for IDs, template versions, section sets, requirements, and state transitions
 - End-to-end coverage with Playwright against a dedicated PostgreSQL test database
+- Single-use hashed synthetic tokens, notice acknowledgement, pseudonymous sessions, pinned C2/C3 assignments, and task-run scoped documents and plans
 
 ## Architecture
 
@@ -90,7 +91,9 @@ Start the application:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000). The synthetic notice must be acknowledged before using one of the seeded tokens: `SYNTHETIC-C2-ALPHA`, `SYNTHETIC-C3-BETA`, or `SYNTHETIC-C2-GAMMA`. Tokens are single use. Use a fresh test database or clear test sessions before repeating a token-to-session flow. These tokens are only for internal synthetic testing; do not issue them to real participants.
+
+`INTERNAL_TEST_MODE=true` exposes a visibly marked manual C2/C3 override at session start. Leave it false for token-pinned assignment. The session cookie is HTTP-only; routes derive condition and task ownership from the server record.
 
 Next.js loads `DATABASE_URL` from the root `.env` file for the application. The migration and seed commands are standalone scripts, so set `DATABASE_URL` in the shell before running them.
 
@@ -132,12 +135,15 @@ The test suite refuses to run against a database whose name is not `coai_test`. 
 
 ## API summary
 
-- `GET /api/workspace` returns the fixed task, template definition, saved document, and server-calculated progress.
-- `PUT /api/tasks/{taskId}/document` validates and atomically saves the full document.
+- `GET /api/session` returns the configured synthetic notice and the current session, if any.
+- `POST /api/session` accepts an issued token, the current notice version, and acknowledgement; it starts a single-use pseudonymous session.
+- `GET /api/workspace` returns only the session's current task run, pinned scenario and template, document, and server-calculated progress.
+- `GET/PATCH /api/task-runs/{runId}` reads the owned run or updates its optional plan.
+- `PUT /api/tasks/{taskId}/document` validates ownership and atomically saves the session's document.
 
 ## Current limitations
 
-- One fixed synthetic task is shared by all users.
+- Two synthetic scenarios are seeded. A task may be shared, while each session has an isolated task run and document.
 - The registry contains one template version.
 - Section notes are plain text; rich-text formatting is not implemented.
 - Template guidance replaces the design's AI panel because AI is outside this skeleton's scope.
