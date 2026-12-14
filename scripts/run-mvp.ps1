@@ -155,7 +155,7 @@ try {
     if (-not (Test-Path (Join-Path $pgData 'PG_VERSION'))) {
       if (Test-Path $pgData) { throw 'Local PostgreSQL data directory exists without PG_VERSION; inspect it before retrying.' }
       Set-Content -LiteralPath $pgPassword -Value 'coai_local_password' -NoNewline -Encoding Ascii
-      if (-not (Invoke-Logged 'pg-init' (Join-Path $pgBin 'initdb.exe') "-D $pgData -U coai --auth-host=scram-sha-256 --auth-local=trust --pwfile=$pgPassword" 5)) { throw 'Local PostgreSQL initdb failed.' }
+      if (-not (Invoke-Logged 'pg-init' (Join-Path $pgBin 'initdb.exe') "-D $pgData -U coai --locale=C --encoding=UTF8 --auth-host=scram-sha-256 --auth-local=trust --pwfile=$pgPassword" 5)) { throw 'Local PostgreSQL initdb failed.' }
       Add-Content -LiteralPath (Join-Path $pgData 'postgresql.conf') -Value "`nlisten_addresses = '127.0.0.1'`nport = 5432`n" -Encoding Ascii
     }
     if (-not (Invoke-Logged 'pg-ready' (Join-Path $pgBin 'pg_isready.exe') '-h 127.0.0.1 -p 5432' 1)) {
