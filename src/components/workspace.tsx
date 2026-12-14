@@ -1,5 +1,7 @@
 "use client";
 
+import { SRS_WRITING_GUIDE } from "@/lib/srs-writing-guide";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { C2Assistant } from "@/components/c2-assistant";
 
@@ -634,7 +636,7 @@ export function Workspace() {
             <section className="mt-7" data-testid="task-brief">
               <p className="text-[11px] font-semibold tracking-wide text-[#667085]">TASK BRIEF</p>
               <h2 className="mt-4 text-lg font-semibold leading-6 text-[#172f51]">{workspace.task.title}</h2>
-              <p className="mt-4 text-sm leading-6 text-[#667085]">{workspace.task.scenario}</p>
+              <p className="mt-4 whitespace-pre-line text-sm leading-6 text-[#667085]">{workspace.task.scenario}</p>
               <label className="mt-5 block text-xs font-semibold" htmlFor="optional-plan">Optional plan</label>
               <textarea id="optional-plan" data-testid="optional-plan" disabled={Boolean(workspace.submission)} className="mt-2 w-full rounded border p-2 text-sm"
                 rows={4} maxLength={5000} value={plan} onChange={(event) => {
@@ -647,7 +649,7 @@ export function Workspace() {
               <button type="button" disabled={Boolean(workspace.submission)} className="rounded border px-3 py-1 text-xs" onClick={savePlan}>Save plan</button>
               <p role="status" className="mt-1 text-xs">{planStatus}</p>
               <p className="mt-7 text-xs font-semibold">Deliverable</p>
-              <p className="mt-2 text-sm leading-6 text-[#667085]">An SRS with the five sections defined by template {workspace.template.version}.</p>
+              <p className="mt-2 text-sm leading-6 text-[#667085]">An SRS with the five sections defined by template {workspace.template.version}. State assumptions explicitly, use unique requirement IDs, and make requirements verifiable.</p>
             </section>
           )}
         </aside>
@@ -753,6 +755,12 @@ export function Workspace() {
           <div className="mt-7 rounded-md bg-[#f6f8fb] p-4">
             <p className="text-xs font-semibold text-[#172f51]">What belongs here</p>
             <p className="mt-2 text-sm leading-6 text-[#667085]">{activeDefinition.help}</p>
+          </div>
+          <div className="mt-4 rounded-md border border-[#d7dee8] p-4" data-testid="section-writing-checklist">
+            <p className="text-xs font-semibold text-[#172f51]">Writing checklist</p>
+            <ul className="mt-2 list-disc space-y-2 pl-4 text-xs leading-5 text-[#667085]">
+              {(SRS_WRITING_GUIDE[activeDefinition.sectionId] ?? []).map((item) => <li key={item}>{item}</li>)}
+            </ul>
           </div>
           {activeDefinition.example ? (
             <div className="mt-4 rounded-md border border-[#d7dee8] p-4">

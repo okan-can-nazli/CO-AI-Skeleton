@@ -11,6 +11,8 @@ export const SYNTHETIC_TOKENS = [
   { token: "SYNTHETIC-C2-ALPHA", condition: "C2", taskId: SYNTHETIC_TASK_ID },
   { token: "SYNTHETIC-C3-BETA", condition: "C3", taskId: SYNTHETIC_C3_TASK_ID },
   { token: "SYNTHETIC-C2-GAMMA", condition: "C2", taskId: SYNTHETIC_TASK_ID },
+  { token: "SYNTHETIC-C2-DELTA", condition: "C2", taskId: SYNTHETIC_TASK_ID },
+  { token: "SYNTHETIC-C3-EPSILON", condition: "C3", taskId: SYNTHETIC_C3_TASK_ID },
 ] as const;
 
 async function main() {
@@ -20,8 +22,13 @@ async function main() {
       .values({
         id: SYNTHETIC_TASK_ID,
         title: "Campus Room Booking System",
-        scenario:
-          "Specify a shared booking system where students can find and request university rooms, while facilities staff manage availability and approve requests.",
+        scenario: [
+          "Synthetic exercise: Specify a university room booking system for study rooms and small group meetings.",
+          "Students need to search rooms by date, start/end time, capacity, and accessibility; inspect room details; request a time slot; and see whether a request is pending, approved, or rejected.",
+          "Facilities staff maintain room availability and approve or reject requests. The system must prevent two approved bookings for the same room and overlapping time slots.",
+          "For your SRS, identify the actors, the request/approval flow, the data each step needs, exception cases (such as no available room or a conflicting request), external interfaces, and measurable quality requirements.",
+          "Exercise boundary: payments, room maintenance, and calendar synchronization are outside scope. Authentication method, approval deadline, and notification channel are not specified; record any proposal for these as an assumption rather than an established stakeholder decision.",
+        ].join("\n\n"),
       })
       .onConflictDoUpdate({
         target: tasks.id,
@@ -34,7 +41,13 @@ async function main() {
     await db.insert(tasks).values({
       id: SYNTHETIC_C3_TASK_ID,
       title: "Library Equipment Lending System",
-      scenario: "Specify a lending system where students request library equipment and staff track availability and returns.",
+      scenario: [
+        "Synthetic exercise: Specify a university library equipment lending system for items such as cameras and audio recorders.",
+        "Students need to search items by category and requested dates, inspect availability, submit a borrowing request, and see whether it is pending, approved, rejected, checked out, or returned.",
+        "Library staff maintain item availability, approve or reject requests, record checkout and return, and prevent the same physical item from being allocated to overlapping approved requests.",
+        "For your SRS, identify the actors, request/approval/return flow, data needed at each step, exception cases (such as no item available or an overdue return), external interfaces, and measurable quality requirements.",
+        "Exercise boundary: payments, fines, repairs, and delivery are outside scope. Identity provider, maximum loan period, and reminder channel are not specified; label any proposal for these as an assumption.",
+      ].join("\n\n"),
     }).onConflictDoUpdate({
       target: tasks.id,
       set: { title: sql`excluded.title`, scenario: sql`excluded.scenario` },

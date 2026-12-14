@@ -91,7 +91,7 @@ Start the application:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The synthetic notice must be acknowledged before using one of the seeded tokens: `SYNTHETIC-C2-ALPHA`, `SYNTHETIC-C3-BETA`, or `SYNTHETIC-C2-GAMMA`. Tokens are single use. Use a fresh test database or clear test sessions before repeating a token-to-session flow. These tokens are only for internal synthetic testing; do not issue them to real participants.
+Open [http://localhost:3000](http://localhost:3000). The synthetic notice must be acknowledged before using one of the seeded tokens: `SYNTHETIC-C2-ALPHA`, `SYNTHETIC-C3-BETA`, `SYNTHETIC-C2-GAMMA`, `SYNTHETIC-C2-DELTA`, or `SYNTHETIC-C3-EPSILON`. Tokens are single use. Use a fresh test database or clear test sessions before repeating a token-to-session flow. These tokens are only for internal synthetic testing; do not issue them to real participants. Newly seeded sessions receive the expanded synthetic task briefs; existing sessions keep their pinned scenario text.
 
 `INTERNAL_TEST_MODE=true` exposes a visibly marked manual C2/C3 override at session start. Leave it false for token-pinned assignment. The session cookie is HTTP-only; routes derive condition and task ownership from the server record.
 
