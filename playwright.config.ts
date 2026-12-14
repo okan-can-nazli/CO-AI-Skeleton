@@ -69,6 +69,11 @@ export default defineConfig({
       testMatch: "mvp-8-ai-free-assessment.spec.ts",
       dependencies: ["baseline-session"],
     },
+    {
+      name: "mvp-9",
+      testMatch: "mvp-9-synthetic-gate.spec.ts",
+      dependencies: ["mvp-6", "mvp-7", "mvp-8"],
+    },
   ],
   webServer: {
     command: "npm run dev -- --hostname 127.0.0.1 --port 3100",

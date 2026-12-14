@@ -133,6 +133,24 @@ npm run test:e2e
 
 The test suite refuses to run against a database whose name is not `coai_test`. It covers section state and progress, save/reload restoration, unsaved navigation, requirement operations and validation, rejected invalid payloads, and failed-save recovery.
 
+### MVP-9 synthetic end-to-end gate
+
+Use a dedicated, initially empty `coai_test` database. `db:test:prepare` creates it if missing but does not drop an existing database. Migrate and seed the fixed synthetic tasks and single-use C2/C3 tokens, then run the full suite:
+
+```powershell
+$env:DATABASE_URL = "postgresql://coai:coai_local_password@localhost:5432/coai_test"
+npm run db:test:prepare
+npm run db:migrate
+npm run db:seed
+npm run test:e2e
+```
+
+For a focused rerun after migration and seed, use `npx playwright test --project=mvp-9 --no-deps`. The MVP-9 test clears prior synthetic task runs and sessions so the two seeded single-use tokens can start again. In the full suite, the `mvp-9` project runs after the MVP-6, MVP-7, and MVP-8 projects.
+
+The gate opens separate browser contexts for the seeded C2 and C3 tokens. Each saves an SRS, receives a fake assistant response, records an explicit suggestion decision, confirms a locked submission, then authors and submits the separate AI-free assessment. It checks cross-session task, document, assistant, and decision access; verifies both assessment assistant API methods are denied; and checks persisted submissions, requests, and decisions. C3 also checks the full-document redirect.
+
+This is a synthetic acceptance gate for the two seeded scenarios and the deterministic `fake-ai-v1` provider. It uses no live participant data or real API key and does not measure performance, grade SRS quality, exercise a live AI service, or export research data.
+
 ## API summary
 
 - `GET /api/session` returns the configured synthetic notice and the current session, if any.
