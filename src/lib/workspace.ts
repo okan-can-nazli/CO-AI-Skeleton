@@ -9,6 +9,7 @@ import {
   srsRequirements,
   srsSectionResponses,
   srsSnapshots,
+  srsSubmissions,
   taskRuns,
   tasks,
 } from "@/db/schema";
@@ -48,6 +49,8 @@ export async function getWorkspace(runId: string) {
   const document = documentRows[0];
   const snapshot = (await db.select().from(srsSnapshots)
     .where(eq(srsSnapshots.runId, runId)).orderBy(desc(srsSnapshots.revision)).limit(1))[0];
+  const submission = (await db.select().from(srsSubmissions)
+    .where(eq(srsSubmissions.runId, runId)).limit(1))[0];
 
   if (!document) {
     return {
@@ -57,6 +60,7 @@ export async function getWorkspace(runId: string) {
       document: null,
       acknowledgedRevision: snapshot?.revision ?? 0,
       acknowledgedHash: snapshot?.contentHash ?? null,
+      submission: submission ? { receipt: submission.receipt, submittedAt: submission.submittedAt.toISOString() } : null,
       progress: { completed: 0, total: STUDENT_SRS_TEMPLATE.sections.length, percentage: 0 },
     };
   }
@@ -109,6 +113,7 @@ export async function getWorkspace(runId: string) {
     },
     acknowledgedRevision: snapshot?.revision ?? 0,
     acknowledgedHash: snapshot?.contentHash ?? null,
+    submission: submission ? { receipt: submission.receipt, submittedAt: submission.submittedAt.toISOString() } : null,
     progress: {
       completed,
       total: STUDENT_SRS_TEMPLATE.sections.length,
@@ -130,6 +135,8 @@ export async function saveDocument(taskId: string, runId: string, sessionId: str
       eq(taskRuns.id, runId), eq(taskRuns.sessionId, sessionId), eq(taskRuns.taskId, taskId),
     )).for("update").limit(1))[0];
     if (!run || run.stage !== "srs") throw new Error("TASK_NOT_FOUND");
+    if ((await tx.select({ id: srsSubmissions.id }).from(srsSubmissions)
+      .where(eq(srsSubmissions.runId, runId)).limit(1))[0]) throw new Error("DOCUMENT_LOCKED");
     if (run.templateId !== payload.templateId || run.templateVersion !== payload.templateVersion) {
       throw new Error("TEMPLATE_VERSION_MISMATCH");
     }

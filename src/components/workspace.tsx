@@ -51,6 +51,7 @@ type WorkspacePayload = {
   progress: { completed: number; total: number; percentage: number };
   acknowledgedRevision: number;
   acknowledgedHash: string | null;
+  submission: { receipt: string; submittedAt: string } | null;
 };
 
 type LocalCheckpoint = {
@@ -128,6 +129,10 @@ export function Workspace() {
   const lastAutosaveAtRef = useRef(0);
   const [recovered, setRecovered] = useState(false);
   const [acknowledgedRevision, setAcknowledgedRevision] = useState(0);
+  const [preview, setPreview] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
 
   const applyWorkspace = useCallback((data: WorkspacePayload) => {
     const initialSections =
@@ -143,7 +148,7 @@ export function Workspace() {
       const raw = sessionStorage.getItem(checkpointKey(data.taskRun.id));
       if (raw) checkpoint = JSON.parse(raw) as LocalCheckpoint;
     } catch { /* A corrupt local checkpoint cannot replace the acknowledged document. */ }
-    const hasUnsent = Boolean(checkpoint && Array.isArray(checkpoint.sections) &&
+    const hasUnsent = !data.submission && Boolean(checkpoint && Array.isArray(checkpoint.sections) &&
       Array.isArray(checkpoint.requirements) &&
       (JSON.stringify(checkpoint.sections) !== JSON.stringify(initialSections) ||
        JSON.stringify(checkpoint.requirements) !== JSON.stringify(data.document?.requirements ?? [])));
@@ -153,13 +158,16 @@ export function Workspace() {
     setLastSavedAt(data.document?.updatedAt ?? null);
     let localPlan: string | null = null;
     try { localPlan = sessionStorage.getItem(planKey(data.taskRun.id)); } catch { /* no storage */ }
-    const unsentPlan = localPlan !== null && localPlan !== data.taskRun.plan;
+    const unsentPlan = !data.submission && localPlan !== null && localPlan !== data.taskRun.plan;
     setPlan(unsentPlan ? localPlan! : data.taskRun.plan);
     setPlanDirty(unsentPlan);
     setPlanStatus(unsentPlan ? "Recovered unsent plan changes" : "");
     setSaveState(hasUnsent ? "unsaved" : data.document ? "saved" : "ready");
     setRecovered(hasUnsent);
     setAcknowledgedRevision(data.acknowledgedRevision);
+    if (data.submission) {
+      try { sessionStorage.removeItem(checkpointKey(data.taskRun.id)); sessionStorage.removeItem(planKey(data.taskRun.id)); } catch { /* no storage */ }
+    }
     try {
       lastAutosaveAtRef.current = Number(sessionStorage.getItem(autosaveKey(data.taskRun.id))) || 0;
     } catch { lastAutosaveAtRef.current = 0; }
@@ -203,6 +211,7 @@ export function Workspace() {
   }, [saveState, planDirty]);
 
   const markDirty = () => {
+    if (workspace?.submission) return;
     revisionRef.current += 1;
     // Called only from editor event handlers; the timestamp starts the inactivity window.
     // eslint-disable-next-line react-hooks/purity
@@ -355,7 +364,7 @@ export function Workspace() {
   };
 
   const saveDocument = useCallback(async () => {
-    if (!workspace || saveState === "saving" || invalidRequirements) return;
+    if (!workspace || workspace.submission || saveState === "saving" || invalidRequirements) return;
     const saveRevision = revisionRef.current;
     setSaveState("saving");
     setErrorMessage(null);
@@ -399,7 +408,7 @@ export function Workspace() {
   }, [workspace, saveState, invalidRequirements, sections, requirements]);
 
   useEffect(() => {
-    if (!workspace || invalidRequirements || (saveState !== "unsaved" && saveState !== "error")) return;
+    if (!workspace || workspace.submission || invalidRequirements || (saveState !== "unsaved" && saveState !== "error")) return;
     const dueAt = Math.max(dirtyAtRef.current + 5_000, lastAutosaveAtRef.current + 15_000);
     const timer = window.setTimeout(() => {
       lastAutosaveAtRef.current = Date.now();
@@ -417,7 +426,7 @@ export function Workspace() {
   }, [lastSavedAt]);
 
   const savePlan = async () => {
-    if (!workspace) return;
+    if (!workspace || workspace.submission) return;
     const savingRevision = planRevisionRef.current;
     setPlanStatus("Saving plan…");
     try {
@@ -435,6 +444,25 @@ export function Workspace() {
         setPlanStatus("Unsent plan changes");
       }
     } catch { setPlanStatus("Plan could not be saved."); }
+  };
+
+  const submitDocument = async () => {
+    if (!workspace || !confirmed || submitting || workspace.submission) return;
+    setSubmitting(true);
+    setSubmissionError(null);
+    try {
+      const response = await fetch("/api/submissions", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ confirmed: true, runId: workspace.taskRun.id }),
+      });
+      const data = await response.json() as { receipt?: string; submittedAt?: string; error?: string };
+      if (!response.ok || !data.receipt || !data.submittedAt) throw new Error(data.error ?? "Submission failed.");
+      applyWorkspace(await requestWorkspace());
+      setPreview(false);
+      setConfirmed(false);
+    } catch (error) {
+      setSubmissionError(error instanceof Error ? error.message : "Submission failed.");
+    } finally { setSubmitting(false); }
   };
 
   if (!workspace || !activeDefinition || !activeResponse) {
@@ -475,22 +503,51 @@ export function Workspace() {
         </div>
         <div className="text-right" aria-live="polite">
           <p className={`text-xs font-medium ${saveState === "error" ? "text-[#b42318]" : saveState === "unsaved" ? "text-[#dc6803]" : "text-[#667085]"}`} data-testid="save-status">
-            {saveLabels[saveState]}
+            {workspace.submission ? "Submitted and locked" : saveLabels[saveState]}
           </p>
           {saveState === "saved" && savedTime ? <p className="mt-1 text-[11px] text-[#98a2b3]">Last saved at {savedTime}</p> : null}
           {acknowledgedRevision > 0 ? <p className="mt-1 text-[11px] text-[#98a2b3]" data-testid="acknowledged-revision">Acknowledged revision {acknowledgedRevision}</p> : null}
         </div>
+        {workspace.submission ? <p data-testid="submission-receipt" className="text-xs font-medium">Receipt: {workspace.submission.receipt}</p> : (
+          <button className="rounded-md border border-[#172f51] px-4 py-2.5 text-sm font-medium" type="button"
+            disabled={saveState !== "saved" || invalidRequirements}
+            onClick={() => { setPreview(true); setConfirmed(false); setSubmissionError(null); }}>Preview and submit</button>
+        )}
         <button
           className="min-w-32 rounded-md bg-[#172f51] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#203f6b] disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={saveState === "loading" || saveState === "saving" || invalidRequirements}
+          disabled={Boolean(workspace.submission) || saveState === "loading" || saveState === "saving" || invalidRequirements}
           onClick={() => void saveDocument()}
           type="button"
         >
-          {saveState === "saving" ? "Saving…" : "Save document"}
+          {workspace.submission ? "Locked" : saveState === "saving" ? "Saving…" : "Save document"}
         </button>
       </header>
 
-      <div className="grid min-h-[calc(100vh-5rem)] grid-cols-1 xl:grid-cols-[290px_minmax(500px,1fr)_320px]">
+      {preview ? <section className="mx-auto mt-5 max-w-4xl rounded-md border bg-white p-6" aria-label="SRS submission preview" data-testid="submission-preview">
+        <h2 className="text-xl font-semibold">Submission preview</h2>
+        <p className="mt-2 text-sm">Review the saved SRS below. Submitting locks it permanently.</p>
+        {workspace.template.sections.map((definition) => {
+          const section = workspace.document?.sections.find((item) => item.sectionId === definition.sectionId);
+          return <article className="mt-5 border-t pt-4" key={definition.sectionId}>
+            <h3 className="font-semibold">{definition.number}. {definition.title}</h3>
+            <p className="mt-2 whitespace-pre-wrap text-sm">{section?.content || "No section notes"}</p>
+            {workspace.document?.requirements.filter((item) => item.sectionId === definition.sectionId).map((item) =>
+              <p className="mt-2 text-sm" key={item.internalId}><strong>{item.code}</strong>: {item.content}</p>)}
+          </article>;
+        })}
+        <label className="mt-6 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
+          I confirm that this saved SRS is final and will be locked.
+        </label>
+        {submissionError ? <p role="alert" className="mt-3 text-sm text-[#b42318]">{submissionError}</p> : null}
+        <div className="mt-4 flex gap-3">
+          <button type="button" className="rounded border px-4 py-2 text-sm" onClick={() => setPreview(false)}>Back to editor</button>
+          <button type="button" className="rounded bg-[#172f51] px-4 py-2 text-sm text-white disabled:opacity-50"
+            disabled={!confirmed || submitting} onClick={() => void submitDocument()}>{submitting ? "Submitting…" : "Confirm submission"}</button>
+        </div>
+      </section> : null}
+
+      {!preview ? <div className="grid min-h-[calc(100vh-5rem)] grid-cols-1 xl:grid-cols-[290px_minmax(500px,1fr)_320px]">
         <aside className="border-b border-[#e1e6ed] bg-white p-4 xl:border-r xl:border-b-0">
           <p className="px-1 text-[11px] font-semibold tracking-wide text-[#667085]">WORKSPACE</p>
           <div className="mt-4 grid grid-cols-2 gap-2">
@@ -553,7 +610,7 @@ export function Workspace() {
               <h2 className="mt-4 text-lg font-semibold leading-6 text-[#172f51]">{workspace.task.title}</h2>
               <p className="mt-4 text-sm leading-6 text-[#667085]">{workspace.task.scenario}</p>
               <label className="mt-5 block text-xs font-semibold" htmlFor="optional-plan">Optional plan</label>
-              <textarea id="optional-plan" data-testid="optional-plan" className="mt-2 w-full rounded border p-2 text-sm"
+              <textarea id="optional-plan" data-testid="optional-plan" disabled={Boolean(workspace.submission)} className="mt-2 w-full rounded border p-2 text-sm"
                 rows={4} maxLength={5000} value={plan} onChange={(event) => {
                   setPlan(event.target.value);
                   planRevisionRef.current += 1;
@@ -561,7 +618,7 @@ export function Workspace() {
                   setPlanStatus("Unsent plan changes");
                   try { sessionStorage.setItem(planKey(workspace.taskRun.id), event.target.value); } catch { /* unload warning remains */ }
                 }} />
-              <button type="button" className="rounded border px-3 py-1 text-xs" onClick={savePlan}>Save plan</button>
+              <button type="button" disabled={Boolean(workspace.submission)} className="rounded border px-3 py-1 text-xs" onClick={savePlan}>Save plan</button>
               <p role="status" className="mt-1 text-xs">{planStatus}</p>
               <p className="mt-7 text-xs font-semibold">Deliverable</p>
               <p className="mt-2 text-sm leading-6 text-[#667085]">An SRS with the five sections defined by template {workspace.template.version}.</p>
@@ -598,6 +655,7 @@ export function Workspace() {
 
               <label className="mt-7 block text-sm font-semibold" htmlFor="section-content">Section notes</label>
               <textarea
+                disabled={Boolean(workspace.submission)}
                 className="mt-2 min-h-48 w-full resize-y rounded-md border border-[#d7dee8] p-4 text-sm leading-6 outline-none focus:border-[#172f51]"
                 data-testid="section-editor"
                 id="section-content"
@@ -615,7 +673,7 @@ export function Workspace() {
                       <h4 className="text-sm font-semibold" id="requirements-heading">Requirements</h4>
                       <p className="mt-1 text-xs text-[#667085]">Codes must be unique throughout this document.</p>
                     </div>
-                    <button className="rounded-md border border-[#172f51] px-3 py-2 text-xs font-medium text-[#172f51]" data-testid="add-requirement" onClick={addRequirement} type="button">+ Add requirement</button>
+                    <button disabled={Boolean(workspace.submission)} className="rounded-md border border-[#172f51] px-3 py-2 text-xs font-medium text-[#172f51]" data-testid="add-requirement" onClick={addRequirement} type="button">+ Add requirement</button>
                   </div>
                   <div className="mt-4 space-y-3">
                     {activeRequirements.length === 0 ? (
@@ -627,14 +685,14 @@ export function Workspace() {
                           <div className="grid gap-3 sm:grid-cols-[140px_1fr_auto]">
                             <div>
                               <label className="text-[11px] font-semibold text-[#667085]" htmlFor={`code-${requirement.internalId}`}>Requirement code</label>
-                              <input className={`mt-1 w-full rounded-md border bg-white px-3 py-2 text-sm outline-none ${duplicate ? "border-[#d92d20]" : "border-[#d7dee8]"}`} id={`code-${requirement.internalId}`} onChange={(event) => updateRequirement(requirement.internalId, "code", event.target.value)} value={requirement.code} />
+                              <input disabled={Boolean(workspace.submission)} className={`mt-1 w-full rounded-md border bg-white px-3 py-2 text-sm outline-none ${duplicate ? "border-[#d92d20]" : "border-[#d7dee8]"}`} id={`code-${requirement.internalId}`} onChange={(event) => updateRequirement(requirement.internalId, "code", event.target.value)} value={requirement.code} />
                               {duplicate ? <p className="mt-1 text-[10px] text-[#b42318]">Code already used.</p> : null}
                             </div>
                             <div>
                               <label className="text-[11px] font-semibold text-[#667085]" htmlFor={`requirement-${requirement.internalId}`}>Requirement text</label>
-                              <textarea className="mt-1 min-h-20 w-full resize-y rounded-md border border-[#d7dee8] bg-white px-3 py-2 text-sm leading-5 outline-none" id={`requirement-${requirement.internalId}`} onChange={(event) => updateRequirement(requirement.internalId, "content", event.target.value)} placeholder="The system shall…" value={requirement.content} />
+                              <textarea disabled={Boolean(workspace.submission)} className="mt-1 min-h-20 w-full resize-y rounded-md border border-[#d7dee8] bg-white px-3 py-2 text-sm leading-5 outline-none" id={`requirement-${requirement.internalId}`} onChange={(event) => updateRequirement(requirement.internalId, "content", event.target.value)} placeholder="The system shall…" value={requirement.content} />
                             </div>
-                            <button aria-label={`Delete ${requirement.code || "requirement"}`} className="self-end rounded-md border border-[#fecdca] px-3 py-2 text-xs font-medium text-[#b42318]" onClick={() => deleteRequirement(requirement.internalId)} type="button">Delete</button>
+                            <button disabled={Boolean(workspace.submission)} aria-label={`Delete ${requirement.code || "requirement"}`} className="self-end rounded-md border border-[#fecdca] px-3 py-2 text-xs font-medium text-[#b42318]" onClick={() => deleteRequirement(requirement.internalId)} type="button">Delete</button>
                           </div>
                           <p className="mt-2 text-[10px] text-[#98a2b3]">Internal ID: {requirement.internalId}</p>
                         </article>
@@ -653,9 +711,9 @@ export function Workspace() {
                   <button className="rounded-md border border-[#d7dee8] px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-40" disabled={activeIndex === totalCount - 1} onClick={() => setActiveSectionId(workspace.template.sections[activeIndex + 1]!.sectionId)} type="button">Next →</button>
                 </div>
                 {activeResponse.status === "completed" ? (
-                  <button className="rounded-md border border-[#172f51] px-4 py-2 text-sm font-medium text-[#172f51]" data-testid="reopen-section" onClick={() => changeCompletion("in_progress")} type="button">Reopen section</button>
+                  <button disabled={Boolean(workspace.submission)} className="rounded-md border border-[#172f51] px-4 py-2 text-sm font-medium text-[#172f51]" data-testid="reopen-section" onClick={() => changeCompletion("in_progress")} type="button">Reopen section</button>
                 ) : (
-                  <button className="rounded-md bg-[#172f51] px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-40" data-testid="mark-complete" disabled={!activeHasContent || activeHasInvalidRequirement} onClick={() => changeCompletion("completed")} type="button">Mark as complete</button>
+                  <button className="rounded-md bg-[#172f51] px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-40" data-testid="mark-complete" disabled={Boolean(workspace.submission) || !activeHasContent || activeHasInvalidRequirement} onClick={() => changeCompletion("completed")} type="button">Mark as complete</button>
                 )}
               </div>
             </div>
@@ -683,7 +741,7 @@ export function Workspace() {
             <p className="mt-2 text-[11px] leading-5 text-[#98a2b3]">The repository SDD describes CO-AI itself and is not used as the student SRS template.</p>
           </div>
         </aside>
-      </div>
+      </div> : null}
     </main>
   );
 }

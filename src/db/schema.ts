@@ -141,6 +141,14 @@ export const srsSnapshots = pgTable("srs_snapshots", {
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 }, (table) => [uniqueIndex("srs_snapshots_run_revision_unique").on(table.runId, table.revision)]);
 
+export const srsSubmissions = pgTable("srs_submissions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  runId: uuid("run_id").notNull().unique().references(() => taskRuns.id, { onDelete: "cascade" }),
+  snapshotId: uuid("snapshot_id").notNull().unique().references(() => srsSnapshots.id, { onDelete: "cascade" }),
+  receipt: uuid("receipt").notNull().unique(),
+  submittedAt: timestamp("submitted_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
 export const suggestionDecisions = pgTable("suggestion_decisions", {
   id: uuid("id").primaryKey().defaultRandom(),
   sessionId: uuid("session_id").notNull().references(() => participantSessions.id, { onDelete: "cascade" }),

@@ -75,6 +75,9 @@ export async function PUT(request: NextRequest, context: RouteContext) {
         { status: 409 },
       );
     }
+    if (error instanceof Error && error.message === "DOCUMENT_LOCKED") {
+      return NextResponse.json({ error: "This SRS has been submitted and is locked." }, { status: 409 });
+    }
 
     console.error("Unable to save SRS document", error);
     return NextResponse.json(

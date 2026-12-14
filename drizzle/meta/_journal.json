@@ -57,6 +57,20 @@
       "when": 1795701956683,
       "tag": "0007_mvp6_decisions_events",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795701956684,
+      "tag": "0008_mvp7_submissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795701956685,
+      "tag": "0009_mvp7_submission_event",
+      "breakpoints": true
     }
   ]
 }
