@@ -37,8 +37,26 @@ export const taskRuns = pgTable("task_runs", {
   templateVersion: text("template_version").notNull(),
   policyVersion: text("policy_version").notNull(),
   modelConfig: text("model_config").notNull(),
+  assistantMessageBudget: integer("assistant_message_budget").notNull().default(100),
+  assistantTokenBudget: integer("assistant_token_budget").notNull().default(50000),
   plan: text("plan").notNull().default(""),
 });
+
+export const assistantRequests = pgTable("assistant_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sessionId: uuid("session_id").notNull().references(() => participantSessions.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").notNull().references(() => taskRuns.id, { onDelete: "cascade" }),
+  clientMessageId: uuid("client_message_id").notNull(),
+  text: text("text").notNull(),
+  status: text("status").notNull(),
+  replyId: uuid("reply_id"),
+  replyText: text("reply_text"),
+  failureCode: text("failure_code"),
+  providerCalls: integer("provider_calls").notNull().default(0),
+  reservedTokens: integer("reserved_tokens").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
+}, (table) => [uniqueIndex("assistant_requests_run_client_unique").on(table.runId, table.clientMessageId)]);
 
 export const drafts = pgTable(
   "drafts",

@@ -7,6 +7,7 @@ import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { participantSessions, studyTokens, taskRuns, tasks } from "@/db/schema";
 import { STUDENT_SRS_TEMPLATE } from "@/lib/srs-template";
+import { ASSISTANT_MESSAGE_BUDGET, ASSISTANT_TOKEN_BUDGET } from "@/lib/assistant-config";
 
 export const SESSION_COOKIE = "coai_session";
 export const NOTICE_VERSION = "synthetic-notice-v1";
@@ -45,6 +46,8 @@ export async function startSession(token: string, acknowledged: boolean, noticeV
       templateVersion: STUDENT_SRS_TEMPLATE.version,
       policyVersion: condition === "C2" ? "synthetic-c2-v1" : "synthetic-c3-v1",
       modelConfig: "fake-ai-v1", stage: "srs", taskOrder: 1,
+      assistantMessageBudget: ASSISTANT_MESSAGE_BUDGET,
+      assistantTokenBudget: ASSISTANT_TOKEN_BUDGET,
     }).returning())[0];
     return { session, run };
   });

@@ -140,6 +140,9 @@ The test suite refuses to run against a database whose name is not `coai_test`. 
 - `GET /api/workspace` returns only the session's current task run, pinned scenario and template, document, and server-calculated progress.
 - `GET/PATCH /api/task-runs/{runId}` reads the owned run or updates its optional plan.
 - `PUT /api/tasks/{taskId}/document` validates ownership and atomically saves the session's document.
+- `POST /api/assistant` accepts `{ "version": 1, "taskRunId": "...", "clientMessageId": "...", "text": "..." }` for the active session. It persists the user message before invoking the deterministic fake adapter. A completed request ID returns the stored reply without another provider call. Timeout and invalid-reply outcomes retain the user message and return a neutral error.
+
+The MVP-3 synthetic assistant uses the same pinned limits for C2 and C3: 100 accepted messages and 50,000 reserved token units per session, with 20 requests per rolling minute and a 30-second hard timeout. Token units are a deterministic local estimate: one per four Unicode code points in the request, rounded up, plus 2,048 reserved reply units. These are implementation choices to freeze before any pilot; the SRS does not specify numeric budget values or a token-counting method. The adapter makes no external provider call and needs no key. In the fake adapter, `[synthetic:timeout]` and `[synthetic:invalid]` exercise failure paths.
 
 ## Current limitations
 
