@@ -32,7 +32,7 @@ type Requirement = {
 type WorkspacePayload = {
   condition: "C2" | "C3";
   task: { id: string; title: string; scenario: string };
-  taskRun: { id: string; plan: string; protocolVersion: string; templateVersion: string };
+  taskRun: { id: string; stage: "srs" | "assessment"; plan: string; protocolVersion: string; templateVersion: string };
   template: {
     templateId: string;
     version: string;
@@ -133,6 +133,8 @@ export function Workspace() {
   const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [assessmentError, setAssessmentError] = useState<string | null>(null);
+  const [startingAssessment, setStartingAssessment] = useState(false);
 
   const applyWorkspace = useCallback((data: WorkspacePayload) => {
     const initialSections =
@@ -465,6 +467,20 @@ export function Workspace() {
     } finally { setSubmitting(false); }
   };
 
+  const beginAssessment = async () => {
+    if (!workspace?.submission || workspace.taskRun.stage !== "srs" || startingAssessment) return;
+    setStartingAssessment(true);
+    setAssessmentError(null);
+    try {
+      const response = await fetch("/api/assessment", { method: "POST" });
+      if (!response.ok) throw new Error("Assessment could not be started.");
+      window.location.reload();
+    } catch (error) {
+      setAssessmentError(error instanceof Error ? error.message : "Assessment could not be started.");
+      setStartingAssessment(false);
+    }
+  };
+
   if (!workspace || !activeDefinition || !activeResponse) {
     return (
       <main className="grid min-h-screen place-items-center bg-[#f6f8fb] px-6">
@@ -498,7 +514,7 @@ export function Workspace() {
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-base font-semibold">{workspace.task.title}</h1>
           <p className="mt-0.5 text-xs text-[#667085]">
-            SRS authoring session / Template {workspace.template.version}
+            {workspace.taskRun.stage === "assessment" ? "AI-free assessment" : "SRS authoring session"} / Template {workspace.template.version}
           </p>
         </div>
         <div className="text-right" aria-live="polite">
@@ -522,6 +538,16 @@ export function Workspace() {
           {workspace.submission ? "Locked" : saveState === "saving" ? "Saving…" : "Save document"}
         </button>
       </header>
+
+      {workspace.submission && workspace.taskRun.stage === "srs" ? (
+        <section className="mx-auto mt-5 max-w-4xl rounded-md border bg-white p-5">
+          <h2 className="font-semibold">Next task: AI-free assessment</h2>
+          <p className="mt-2 text-sm">Write and submit a separate SRS for a new synthetic scenario without assistant help.</p>
+          <button className="mt-3 rounded bg-[#172f51] px-4 py-2 text-sm text-white disabled:opacity-50" disabled={startingAssessment}
+            onClick={() => void beginAssessment()} type="button">{startingAssessment ? "Starting…" : "Start AI-free assessment"}</button>
+          {assessmentError ? <p role="alert" className="mt-2 text-sm text-[#b42318]">{assessmentError}</p> : null}
+        </section>
+      ) : null}
 
       {preview ? <section className="mx-auto mt-5 max-w-4xl rounded-md border bg-white p-6" aria-label="SRS submission preview" data-testid="submission-preview">
         <h2 className="text-xl font-semibold">Submission preview</h2>
@@ -721,7 +747,7 @@ export function Workspace() {
         </section>
 
         <aside className="border-t border-[#e1e6ed] bg-white px-5 py-6 xl:border-l xl:border-t-0" aria-label="Template guidance">
-          <C2Assistant runId={workspace.taskRun.id} condition={workspace.condition} />
+          {workspace.taskRun.stage === "srs" ? <C2Assistant runId={workspace.taskRun.id} condition={workspace.condition} /> : null}
           <h2 className="text-lg font-semibold text-[#172f51]">Template guidance</h2>
           <p className="mt-1 text-xs text-[#667085]">Help for {activeDefinition.number}. {activeDefinition.title}</p>
           <div className="mt-7 rounded-md bg-[#f6f8fb] p-4">

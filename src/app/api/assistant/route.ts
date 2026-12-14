@@ -12,6 +12,9 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export async function GET(request: NextRequest) {
   const current = await currentSession(request);
   if (!current) return NextResponse.json({ error: { code: "SESSION_REQUIRED", message: "Session required." } }, { status: 401 });
+  if (current.run.stage === "assessment") {
+    return NextResponse.json({ error: { code: "ASSESSMENT_AI_DISABLED", message: "Assistant is unavailable during assessment." } }, { status: 403 });
+  }
   const result = await pool.query<{
     id: string; text: string; created_at: Date; reply_id: string | null;
     reply_text: string | null; completed_at: Date | null;
@@ -30,6 +33,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const current = await currentSession(request);
   if (!current) return NextResponse.json({ error: { code: "SESSION_REQUIRED", message: "Session required." } }, { status: 401 });
+  if (current.run.stage === "assessment") {
+    return NextResponse.json({ error: { code: "ASSESSMENT_AI_DISABLED", message: "Assistant is unavailable during assessment." } }, { status: 403 });
+  }
   if (current.session.condition === "C2" && current.run.policyVersion !== "synthetic-c2-v1") {
     return NextResponse.json({ error: { code: "POLICY_UNAVAILABLE", message: "Assistant policy unavailable." } }, { status: 503 });
   }

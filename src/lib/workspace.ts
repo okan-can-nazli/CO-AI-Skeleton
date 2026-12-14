@@ -27,7 +27,7 @@ function serializeSection(
 
 export async function getWorkspace(runId: string) {
   const run = (await db.select().from(taskRuns).where(eq(taskRuns.id, runId)).limit(1))[0];
-  if (!run || run.stage !== "srs") return null;
+  if (!run || (run.stage !== "srs" && run.stage !== "assessment")) return null;
   const taskRow = (await db.select().from(tasks).where(eq(tasks.id, run.taskId)).limit(1))[0];
   const task = taskRow ? { ...taskRow, scenario: run.scenario } : null;
 
@@ -134,7 +134,7 @@ export async function saveDocument(taskId: string, runId: string, sessionId: str
     const run = (await tx.select().from(taskRuns).where(and(
       eq(taskRuns.id, runId), eq(taskRuns.sessionId, sessionId), eq(taskRuns.taskId, taskId),
     )).for("update").limit(1))[0];
-    if (!run || run.stage !== "srs") throw new Error("TASK_NOT_FOUND");
+    if (!run || (run.stage !== "srs" && run.stage !== "assessment")) throw new Error("TASK_NOT_FOUND");
     if ((await tx.select({ id: srsSubmissions.id }).from(srsSubmissions)
       .where(eq(srsSubmissions.runId, runId)).limit(1))[0]) throw new Error("DOCUMENT_LOCKED");
     if (run.templateId !== payload.templateId || run.templateVersion !== payload.templateVersion) {

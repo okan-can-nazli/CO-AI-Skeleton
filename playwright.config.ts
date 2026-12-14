@@ -64,6 +64,11 @@ export default defineConfig({
       dependencies: ["baseline-session"],
       use: { storageState: baselineSession },
     },
+    {
+      name: "mvp-8",
+      testMatch: "mvp-8-ai-free-assessment.spec.ts",
+      dependencies: ["baseline-session"],
+    },
   ],
   webServer: {
     command: "npm run dev -- --hostname 127.0.0.1 --port 3100",

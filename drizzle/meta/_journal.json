@@ -71,6 +71,13 @@
       "when": 1795701956685,
       "tag": "0009_mvp7_submission_event",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795701956686,
+      "tag": "0010_mvp8_assessment_stage",
+      "breakpoints": true
     }
   ]
 }

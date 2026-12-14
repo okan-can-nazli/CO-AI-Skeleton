@@ -10,7 +10,7 @@ export async function submitSrs(runId: string, sessionId: string) {
     const run = (await tx.select().from(taskRuns).where(and(
       eq(taskRuns.id, runId), eq(taskRuns.sessionId, sessionId),
     )).for("update").limit(1))[0];
-    if (!run || run.stage !== "srs") throw new Error("TASK_NOT_FOUND");
+    if (!run || (run.stage !== "srs" && run.stage !== "assessment")) throw new Error("TASK_NOT_FOUND");
 
     const existing = (await tx.select().from(srsSubmissions)
       .where(eq(srsSubmissions.runId, runId)).limit(1))[0];

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import type { NextRequest } from "next/server";
 
 import { db } from "@/db";
@@ -62,7 +62,7 @@ export async function currentSession(request: NextRequest) {
     .where(eq(participantSessions.secretHash, hash(secret))).limit(1))[0];
   if (!session) return null;
   const run = (await db.select().from(taskRuns)
-    .where(eq(taskRuns.sessionId, session.id)).limit(1))[0];
-  if (!run || run.stage !== "srs") return null;
+    .where(eq(taskRuns.sessionId, session.id)).orderBy(desc(taskRuns.taskOrder)).limit(1))[0];
+  if (!run || (run.stage !== "srs" && run.stage !== "assessment")) return null;
   return { session, run };
 }
