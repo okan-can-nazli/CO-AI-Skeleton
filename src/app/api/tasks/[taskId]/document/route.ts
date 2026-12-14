@@ -50,6 +50,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
           }
         : null,
       progress: workspace?.progress,
+      acknowledgedRevision: workspace?.acknowledgedRevision,
+      acknowledgedHash: workspace?.acknowledgedHash,
     });
   } catch (error) {
     if (error instanceof SyntaxError) {

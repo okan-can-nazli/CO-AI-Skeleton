@@ -47,7 +47,18 @@ type WorkspacePayload = {
     requirements: Requirement[];
   } | null;
   progress: { completed: number; total: number; percentage: number };
+  acknowledgedRevision: number;
+  acknowledgedHash: string | null;
 };
+
+type LocalCheckpoint = {
+  sections: SectionResponse[];
+  requirements: Requirement[];
+};
+
+const checkpointKey = (runId: string) => `coai:unsent:${runId}`;
+const autosaveKey = (runId: string) => `coai:last-autosave:${runId}`;
+const planKey = (runId: string) => `coai:unsent-plan:${runId}`;
 
 const statusLabels: Record<SectionStatus, string> = {
   not_started: "Not started",
@@ -108,7 +119,13 @@ export function Workspace() {
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [plan, setPlan] = useState("");
   const [planStatus, setPlanStatus] = useState("");
+  const [planDirty, setPlanDirty] = useState(false);
   const revisionRef = useRef(0);
+  const planRevisionRef = useRef(0);
+  const dirtyAtRef = useRef(0);
+  const lastAutosaveAtRef = useRef(0);
+  const [recovered, setRecovered] = useState(false);
+  const [acknowledgedRevision, setAcknowledgedRevision] = useState(0);
 
   const applyWorkspace = useCallback((data: WorkspacePayload) => {
     const initialSections =
@@ -119,14 +136,34 @@ export function Workspace() {
         status: "not_started" as const,
       }));
     setWorkspace(data);
-    setSections(initialSections);
-    setRequirements(data.document?.requirements ?? []);
+    let checkpoint: LocalCheckpoint | null = null;
+    try {
+      const raw = sessionStorage.getItem(checkpointKey(data.taskRun.id));
+      if (raw) checkpoint = JSON.parse(raw) as LocalCheckpoint;
+    } catch { /* A corrupt local checkpoint cannot replace the acknowledged document. */ }
+    const hasUnsent = Boolean(checkpoint && Array.isArray(checkpoint.sections) &&
+      Array.isArray(checkpoint.requirements) &&
+      (JSON.stringify(checkpoint.sections) !== JSON.stringify(initialSections) ||
+       JSON.stringify(checkpoint.requirements) !== JSON.stringify(data.document?.requirements ?? [])));
+    setSections(hasUnsent ? checkpoint!.sections : initialSections);
+    setRequirements(hasUnsent ? checkpoint!.requirements : data.document?.requirements ?? []);
     setActiveSectionId((current) => current || data.template.sections[0]?.sectionId || "");
     setLastSavedAt(data.document?.updatedAt ?? null);
-    setPlan(data.taskRun.plan);
-    setSaveState(data.document ? "saved" : "ready");
+    let localPlan: string | null = null;
+    try { localPlan = sessionStorage.getItem(planKey(data.taskRun.id)); } catch { /* no storage */ }
+    const unsentPlan = localPlan !== null && localPlan !== data.taskRun.plan;
+    setPlan(unsentPlan ? localPlan! : data.taskRun.plan);
+    setPlanDirty(unsentPlan);
+    setPlanStatus(unsentPlan ? "Recovered unsent plan changes" : "");
+    setSaveState(hasUnsent ? "unsaved" : data.document ? "saved" : "ready");
+    setRecovered(hasUnsent);
+    setAcknowledgedRevision(data.acknowledgedRevision);
+    try {
+      lastAutosaveAtRef.current = Number(sessionStorage.getItem(autosaveKey(data.taskRun.id))) || 0;
+    } catch { lastAutosaveAtRef.current = 0; }
     setErrorMessage(null);
-    revisionRef.current = 0;
+    revisionRef.current = hasUnsent ? 1 : 0;
+    dirtyAtRef.current = Date.now();
   }, []);
 
   const loadWorkspace = useCallback(async () => {
@@ -155,19 +192,30 @@ export function Workspace() {
 
   useEffect(() => {
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (saveState === "unsaved" || saveState === "error") {
+      if (saveState === "unsaved" || saveState === "error" || saveState === "saving" || planDirty) {
         event.preventDefault();
       }
     };
     window.addEventListener("beforeunload", warnBeforeUnload);
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
-  }, [saveState]);
+  }, [saveState, planDirty]);
 
   const markDirty = () => {
     revisionRef.current += 1;
+    // Called only from editor event handlers; the timestamp starts the inactivity window.
+    // eslint-disable-next-line react-hooks/purity
+    dirtyAtRef.current = Date.now();
     setSaveState("unsaved");
     setErrorMessage(null);
   };
+
+  useEffect(() => {
+    if (!workspace || !["unsaved", "error", "saving"].includes(saveState)) return;
+    try {
+      sessionStorage.setItem(checkpointKey(workspace.taskRun.id),
+        JSON.stringify({ sections, requirements } satisfies LocalCheckpoint));
+    } catch { /* The unload warning remains when browser storage is unavailable. */ }
+  }, [workspace, sections, requirements, saveState]);
 
   const activeIndex =
     workspace?.template.sections.findIndex((section) => section.sectionId === activeSectionId) ?? 0;
@@ -304,7 +352,7 @@ export function Workspace() {
     markDirty();
   };
 
-  const saveDocument = async () => {
+  const saveDocument = useCallback(async () => {
     if (!workspace || saveState === "saving" || invalidRequirements) return;
     const saveRevision = revisionRef.current;
     setSaveState("saving");
@@ -322,16 +370,23 @@ export function Workspace() {
       });
       const data = (await response.json()) as {
         document?: WorkspacePayload["document"];
+        acknowledgedRevision?: number;
         error?: string;
       };
       if (!response.ok || !data.document) {
         throw new Error(data.error ?? "The document could not be saved.");
       }
       setLastSavedAt(data.document.updatedAt);
+      setAcknowledgedRevision(data.acknowledgedRevision ?? 0);
+      setWorkspace((current) => current ? {
+        ...current, document: data.document!, acknowledgedRevision: data.acknowledgedRevision ?? 0,
+      } : current);
       if (revisionRef.current === saveRevision) {
         setSections(data.document.sections);
         setRequirements(data.document.requirements);
         setSaveState("saved");
+        setRecovered(false);
+        try { sessionStorage.removeItem(checkpointKey(workspace.taskRun.id)); } catch { /* no storage */ }
       } else {
         setSaveState("unsaved");
       }
@@ -339,7 +394,18 @@ export function Workspace() {
       setSaveState("error");
       setErrorMessage(error instanceof Error ? error.message : "The document could not be saved.");
     }
-  };
+  }, [workspace, saveState, invalidRequirements, sections, requirements]);
+
+  useEffect(() => {
+    if (!workspace || invalidRequirements || (saveState !== "unsaved" && saveState !== "error")) return;
+    const dueAt = Math.max(dirtyAtRef.current + 5_000, lastAutosaveAtRef.current + 15_000);
+    const timer = window.setTimeout(() => {
+      lastAutosaveAtRef.current = Date.now();
+      try { sessionStorage.setItem(autosaveKey(workspace.taskRun.id), String(lastAutosaveAtRef.current)); } catch { /* no storage */ }
+      void saveDocument();
+    }, Math.max(0, dueAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [workspace, invalidRequirements, saveState, sections, requirements, saveDocument]);
 
   const savedTime = useMemo(() => {
     if (!lastSavedAt) return null;
@@ -350,6 +416,7 @@ export function Workspace() {
 
   const savePlan = async () => {
     if (!workspace) return;
+    const savingRevision = planRevisionRef.current;
     setPlanStatus("Saving plan…");
     try {
       const response = await fetch(`/api/task-runs/${workspace.taskRun.id}`, {
@@ -357,7 +424,14 @@ export function Workspace() {
         body: JSON.stringify({ plan }),
       });
       if (!response.ok) throw new Error("Plan could not be saved.");
-      setPlanStatus("Plan saved");
+      setWorkspace((current) => current ? { ...current, taskRun: { ...current.taskRun, plan } } : current);
+      if (planRevisionRef.current === savingRevision) {
+        setPlanStatus("Plan saved");
+        setPlanDirty(false);
+        try { sessionStorage.removeItem(planKey(workspace.taskRun.id)); } catch { /* no storage */ }
+      } else {
+        setPlanStatus("Unsent plan changes");
+      }
     } catch { setPlanStatus("Plan could not be saved."); }
   };
 
@@ -397,11 +471,12 @@ export function Workspace() {
             SRS authoring session / Template {workspace.template.version}
           </p>
         </div>
-        <div className="hidden text-right sm:block" aria-live="polite">
+        <div className="text-right" aria-live="polite">
           <p className={`text-xs font-medium ${saveState === "error" ? "text-[#b42318]" : saveState === "unsaved" ? "text-[#dc6803]" : "text-[#667085]"}`} data-testid="save-status">
             {saveLabels[saveState]}
           </p>
           {saveState === "saved" && savedTime ? <p className="mt-1 text-[11px] text-[#98a2b3]">Last saved at {savedTime}</p> : null}
+          {acknowledgedRevision > 0 ? <p className="mt-1 text-[11px] text-[#98a2b3]" data-testid="acknowledged-revision">Acknowledged revision {acknowledgedRevision}</p> : null}
         </div>
         <button
           className="min-w-32 rounded-md bg-[#172f51] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-[#203f6b] disabled:cursor-not-allowed disabled:opacity-50"
@@ -477,7 +552,13 @@ export function Workspace() {
               <p className="mt-4 text-sm leading-6 text-[#667085]">{workspace.task.scenario}</p>
               <label className="mt-5 block text-xs font-semibold" htmlFor="optional-plan">Optional plan</label>
               <textarea id="optional-plan" data-testid="optional-plan" className="mt-2 w-full rounded border p-2 text-sm"
-                rows={4} maxLength={5000} value={plan} onChange={(event) => { setPlan(event.target.value); setPlanStatus(""); }} />
+                rows={4} maxLength={5000} value={plan} onChange={(event) => {
+                  setPlan(event.target.value);
+                  planRevisionRef.current += 1;
+                  setPlanDirty(true);
+                  setPlanStatus("Unsent plan changes");
+                  try { sessionStorage.setItem(planKey(workspace.taskRun.id), event.target.value); } catch { /* unload warning remains */ }
+                }} />
               <button type="button" className="rounded border px-3 py-1 text-xs" onClick={savePlan}>Save plan</button>
               <p role="status" className="mt-1 text-xs">{planStatus}</p>
               <p className="mt-7 text-xs font-semibold">Deliverable</p>
@@ -487,6 +568,15 @@ export function Workspace() {
         </aside>
 
         <section className="min-w-0 bg-[#f6f8fb] p-4 sm:p-6" aria-label="SRS authoring area">
+          {recovered ? (
+            <div className="mb-4 rounded-md border border-[#f7c66f] bg-[#fffaeb] p-4 text-sm" role="status" data-testid="recovery-notice">
+              Recovered unsent changes from this session. These edits are not yet saved. The latest acknowledged revision is {acknowledgedRevision}.
+              <button className="ml-3 underline" type="button" onClick={() => {
+                try { sessionStorage.removeItem(checkpointKey(workspace.taskRun.id)); } catch { /* no storage */ }
+                applyWorkspace(workspace);
+              }}>Restore acknowledged version</button>
+            </div>
+          ) : null}
           <div className="rounded-md border border-[#e1e6ed] bg-white">
             <div className="border-b border-[#e1e6ed] px-5 py-4 sm:px-8">
               <p className="text-[10px] font-semibold tracking-wide text-[#667085]">SOFTWARE REQUIREMENTS SPECIFICATION</p>

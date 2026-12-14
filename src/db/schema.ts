@@ -106,6 +106,16 @@ export const srsRequirements = pgTable(
   ],
 );
 
+export const srsSnapshots = pgTable("srs_snapshots", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  documentId: uuid("document_id").notNull().references(() => srsDocuments.id, { onDelete: "cascade" }),
+  runId: uuid("run_id").notNull().references(() => taskRuns.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull(),
+  contentHash: text("content_hash").notNull(),
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("srs_snapshots_run_revision_unique").on(table.runId, table.revision)]);
+
 export type Task = typeof tasks.$inferSelect;
 export type Draft = typeof drafts.$inferSelect;
 export type SrsDocument = typeof srsDocuments.$inferSelect;

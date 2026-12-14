@@ -1,12 +1,14 @@
 import "server-only";
 
-import { asc, and, eq } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { asc, and, desc, eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import {
   srsDocuments,
   srsRequirements,
   srsSectionResponses,
+  srsSnapshots,
   taskRuns,
   tasks,
 } from "@/db/schema";
@@ -44,6 +46,8 @@ export async function getWorkspace(runId: string) {
     .where(eq(srsDocuments.runId, run.id))
     .limit(1);
   const document = documentRows[0];
+  const snapshot = (await db.select().from(srsSnapshots)
+    .where(eq(srsSnapshots.runId, runId)).orderBy(desc(srsSnapshots.revision)).limit(1))[0];
 
   if (!document) {
     return {
@@ -51,6 +55,8 @@ export async function getWorkspace(runId: string) {
       taskRun: publicRun,
       template: STUDENT_SRS_TEMPLATE,
       document: null,
+      acknowledgedRevision: snapshot?.revision ?? 0,
+      acknowledgedHash: snapshot?.contentHash ?? null,
       progress: { completed: 0, total: STUDENT_SRS_TEMPLATE.sections.length, percentage: 0 },
     };
   }
@@ -101,6 +107,8 @@ export async function getWorkspace(runId: string) {
         content: requirement.content,
       })),
     },
+    acknowledgedRevision: snapshot?.revision ?? 0,
+    acknowledgedHash: snapshot?.contentHash ?? null,
     progress: {
       completed,
       total: STUDENT_SRS_TEMPLATE.sections.length,
@@ -110,10 +118,17 @@ export async function getWorkspace(runId: string) {
 }
 
 export async function saveDocument(taskId: string, runId: string, sessionId: string, payload: DocumentPayload) {
+  const content = JSON.stringify({
+    templateId: payload.templateId,
+    templateVersion: payload.templateVersion,
+    sections: [...payload.sections].sort((a, b) => a.sectionId.localeCompare(b.sectionId)),
+    requirements: payload.requirements,
+  });
+  const contentHash = createHash("sha256").update(content).digest("hex");
   await db.transaction(async (tx) => {
     const run = (await tx.select().from(taskRuns).where(and(
       eq(taskRuns.id, runId), eq(taskRuns.sessionId, sessionId), eq(taskRuns.taskId, taskId),
-    )).limit(1))[0];
+    )).for("update").limit(1))[0];
     if (!run || run.stage !== "srs") throw new Error("TASK_NOT_FOUND");
     if (run.templateId !== payload.templateId || run.templateVersion !== payload.templateVersion) {
       throw new Error("TEMPLATE_VERSION_MISMATCH");
@@ -126,6 +141,10 @@ export async function saveDocument(taskId: string, runId: string, sessionId: str
     if (!taskRows[0]) {
       throw new Error("TASK_NOT_FOUND");
     }
+
+    const latest = (await tx.select().from(srsSnapshots)
+      .where(eq(srsSnapshots.runId, runId)).orderBy(desc(srsSnapshots.revision)).limit(1))[0];
+    if (latest?.contentHash === contentHash) return;
 
     let document = (
       await tx
@@ -237,6 +256,9 @@ export async function saveDocument(taskId: string, runId: string, sessionId: str
       .update(srsDocuments)
       .set({ updatedAt: new Date() })
       .where(eq(srsDocuments.id, document.id));
+    await tx.insert(srsSnapshots).values({
+      documentId: document.id, runId, revision: (latest?.revision ?? 0) + 1, contentHash, content,
+    });
   });
 
   return getWorkspace(runId);

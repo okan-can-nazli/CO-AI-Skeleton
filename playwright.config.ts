@@ -28,6 +28,12 @@ export default defineConfig({
       dependencies: ["baseline-session"],
       use: { storageState: baselineSession },
     },
+    {
+      name: "mvp-2",
+      testMatch: "mvp-2-autosave-revisions.spec.ts",
+      dependencies: ["baseline-session"],
+      use: { storageState: baselineSession },
+    },
   ],
   webServer: {
     command: "npm run dev -- --hostname 127.0.0.1 --port 3100",
