@@ -54,14 +54,12 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: { code: "INVALID_REQUEST", message: "Invalid request." } }, { status: 400 });
   }
-  if (Object.keys(body).some((key) => !["version", "taskRunId", "clientMessageId", "text", "hintLevel"].includes(key)) ||
+  // The C3 scaffold level is chosen by the server (pinned rule order), never by the participant.
+  if (Object.keys(body).some((key) => !["version", "taskRunId", "clientMessageId", "text"].includes(key)) ||
       body.version !== 1 || body.taskRunId !== current.run.id ||
       typeof body.clientMessageId !== "string" || !uuid.test(body.clientMessageId) ||
       typeof body.text !== "string" || body.text.length < 1 || body.text.length > 4_000 ||
-      !body.text.trim() ||
-      (current.session.condition === "C2" && body.hintLevel !== undefined) ||
-      (body.hintLevel !== undefined && current.session.condition === "C3" &&
-        body.hintLevel !== 0 && body.hintLevel !== 1 && body.hintLevel !== 2)) {
+      !body.text.trim()) {
     return NextResponse.json({ error: { code: "INVALID_REQUEST", message: "Invalid assistant request." } }, { status: 400 });
   }
   try {
@@ -71,7 +69,6 @@ export async function POST(request: NextRequest) {
       tokenBudget: current.run.assistantTokenBudget,
       clientMessageId: body.clientMessageId, text: body.text,
       directAnswer: current.session.condition === "C2",
-      hintLevel: current.session.condition === "C3" ? body.hintLevel as 0 | 1 | 2 | undefined : undefined,
     });
     return NextResponse.json(result.body, { status: result.httpStatus });
   } catch (error) {

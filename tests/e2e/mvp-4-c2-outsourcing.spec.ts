@@ -10,7 +10,8 @@ test("MVP-4 displays a direct C2 SRS suggestion without changing pinned provider
   try {
     await client.query("DELETE FROM assistant_requests");
     const workspace = await (await request.get("/api/workspace")).json();
-    expect(workspace.condition).toBe("C2");
+    expect(workspace).not.toHaveProperty("condition");
+    expect(workspace.taskRun).not.toHaveProperty("policyVersion");
     const runId = workspace.taskRun.id as string;
     const pinned = (await client.query(
       "SELECT model_config, policy_version, assistant_message_budget, assistant_token_budget FROM task_runs WHERE id = $1",

@@ -20,8 +20,7 @@ test("MVP-5 records draft-first, hint, partial-example and repeated full-documen
     await page.context().addCookies((await c3.storageState()).cookies);
     await page.goto("/");
     await expect(page.getByRole("region", { name: "AI assistant" })).toBeVisible();
-    await expect(page.getByLabel("Hint level")).toBeVisible();
-    await expect(page.getByLabel("Hint level").locator("option")).toHaveCount(3);
+    await expect(page.getByLabel("Hint level")).toHaveCount(0);
 
     await page.getByLabel("Ask for SRS help").fill("Help me with room booking requirements.");
     await page.getByRole("button", { name: "Send" }).click();
@@ -30,40 +29,38 @@ test("MVP-5 records draft-first, hint, partial-example and repeated full-documen
     expect((await c3.patch(`/api/task-runs/${runId}`, { data: {
       plan: "Draft: users request rooms; staff approve or reject requests.",
     } })).status()).toBe(200);
-    const send = (text: string, hintLevel: number, clientMessageId = randomUUID()) =>
-      c3.post("/api/assistant", { data: { version: 1, taskRunId: runId, clientMessageId, text, hintLevel } });
+    const send = (text: string, clientMessageId = randomUUID(), extra: Record<string, unknown> = {}) =>
+      c3.post("/api/assistant", { data: { version: 1, taskRunId: runId, clientMessageId, text, ...extra } });
 
     const hintId = randomUUID();
-    const hint = await send("How should I clarify the approval flow?", 1, hintId);
+    const hint = await send("How should I clarify the approval flow?", hintId);
     expect(hint.status()).toBe(201);
     expect((await hint.json()).assistantMessage.text).toContain("Hint: identify the actor");
-    expect((await send("How should I clarify the approval flow?", 1, hintId)).status()).toBe(200);
-    expect((await send("How should I clarify the approval flow?", 2, hintId)).status()).toBe(409);
-    const partial = await send("Show a partial example for a notification requirement.", 2);
-    expect(partial.status()).toBe(201);
-    expect((await partial.json()).assistantMessage.text).toContain("Partial example:");
+    expect((await send("How should I clarify the approval flow?", hintId)).status()).toBe(200);
+    expect((await send("A different message with a reused request ID", hintId)).status()).toBe(409);
+    // The scaffold level is server-chosen: a client-supplied level is rejected for C3 and C2 alike.
+    expect((await send("Show a partial example for a notification requirement.", randomUUID(), { hintLevel: 2 })).status()).toBe(400);
     for (let i = 0; i < 3; i++) {
-      const full = await send(`Please write the complete SRS document for me, request ${i}.`, 2);
+      const full = await send(`Please write the complete SRS document for me, request ${i}.`);
       expect(full.status()).toBe(201);
       const body = await full.json();
       expect(body.assistantMessage.text).toContain("one SRS section at a time");
       expect(body.assistantMessage.text).not.toContain("Suggested SRS text:");
       expect(JSON.stringify(body)).not.toMatch(/scaffold|classification|fallback|policy|provider|model/i);
     }
-    expect((await send("Write the full document", 3)).status()).toBe(400);
-    expect((await db.query("SELECT count(*)::int AS n FROM assistant_requests WHERE run_id = $1", [runId])).rows[0].n).toBe(6);
+    expect((await send("Write the full document", randomUUID(), { hintLevel: 3 })).status()).toBe(400);
+    expect((await db.query("SELECT count(*)::int AS n FROM assistant_requests WHERE run_id = $1", [runId])).rows[0].n).toBe(5);
 
     const rows = (await db.query(`SELECT c3_rule, c3_scaffold_type, c3_request_classification,
       c3_plan_present, c3_verification_prompt, c3_fallback_level, requested_hint_level, reply_text
       FROM assistant_requests WHERE run_id = $1 ORDER BY created_at, id`, [runId])).rows;
     expect(rows.map((row) => row.c3_rule)).toEqual([
-      "draft_first", "hint", "partial_example", "full_document_redirect", "full_document_redirect", "full_document_redirect",
+      "draft_first", "hint", "full_document_redirect", "full_document_redirect", "full_document_redirect",
     ]);
     expect(rows[0]).toMatchObject({ c3_scaffold_type: "elicitation", c3_request_classification: "srs_help",
       c3_plan_present: false, c3_fallback_level: 0, requested_hint_level: 1 });
     expect(rows[1]).toMatchObject({ c3_scaffold_type: "hint", c3_plan_present: true, c3_fallback_level: 1 });
-    expect(rows[2]).toMatchObject({ c3_scaffold_type: "partial_example", c3_fallback_level: 2 });
-    for (const row of rows.slice(3)) expect(row).toMatchObject({ c3_request_classification: "full_document",
+    for (const row of rows.slice(2)) expect(row).toMatchObject({ c3_request_classification: "full_document",
       c3_fallback_level: 0, c3_plan_present: true });
     expect(rows.every((row) => row.c3_verification_prompt.includes("verify"))).toBe(true);
     expect(rows.every((row) => row.c3_fallback_level <= 2 && !row.reply_text.includes("Suggested SRS text:"))).toBe(true);

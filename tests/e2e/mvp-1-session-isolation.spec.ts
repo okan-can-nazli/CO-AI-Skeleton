@@ -34,7 +34,7 @@ test("MVP-1 isolates two token-assigned task runs and rejects condition tamperin
   });
   expect(c2Start.status()).toBe(201);
   const c2 = await c2Start.json();
-  expect(c2.condition).toBe("C2");
+  expect(c2).not.toHaveProperty("condition");
   expect((await request.post("/api/session", {
     data: { token: "SYNTHETIC-C2-ALPHA", noticeAcknowledged: true, noticeVersion: "synthetic-notice-v1" },
   })).status()).toBe(409);
@@ -46,22 +46,30 @@ test("MVP-1 isolates two token-assigned task runs and rejects condition tamperin
     });
     expect(c3Start.status()).toBe(201);
     const c3 = await c3Start.json();
-    expect(c3.condition).toBe("C3");
+    expect(c3).not.toHaveProperty("condition");
     expect(c3.participantId).not.toBe(c2.participantId);
 
     const c2Run = await (await request.get(`/api/task-runs/${c2.taskRunId}`)).json();
     const c3Run = await (await c3Request.get(`/api/task-runs/${c3.taskRunId}`)).json();
     expect(c2Run.task.id).not.toBe(c3Run.task.id);
     expect(c2Run.task.title).not.toBe(c3Run.task.title);
-    expect(c2Run.taskRun.policyVersion).toBe("synthetic-c2-v1");
-    expect(c3Run.taskRun.policyVersion).toBe("synthetic-c3-v1");
+    expect(c2Run).not.toHaveProperty("condition");
+    expect(c3Run).not.toHaveProperty("condition");
+    expect(c2Run.taskRun).not.toHaveProperty("policyVersion");
+    expect(c3Run.taskRun).not.toHaveProperty("policyVersion");
+    const sessionInfo = await (await request.get("/api/session")).json();
+    expect(sessionInfo.session.participantId).toBe(c2.participantId);
+    expect(sessionInfo.session).not.toHaveProperty("condition");
     expect((await request.get(`/api/task-runs/${c3.taskRunId}`)).status()).toBe(404);
     expect((await c3Request.get(`/api/task-runs/${c2.taskRunId}`)).status()).toBe(404);
     expect((await request.patch(`/api/task-runs/${c3.taskRunId}`, {
       data: { plan: "tamper" },
     })).status()).toBe(404);
-    expect((await request.get(`/api/task-runs/${c2.taskRunId}?condition=C3`)).status()).toBe(403);
-    expect((await c3Request.get(`/api/workspace?condition=C2`)).status()).toBe(403);
+    // Any client-supplied condition is rejected identically, so it cannot be used to probe the assignment.
+    for (const condition of ["C2", "C3"]) {
+      expect((await request.get(`/api/task-runs/${c2.taskRunId}?condition=${condition}`)).status()).toBe(400);
+      expect((await c3Request.get(`/api/workspace?condition=${condition}`)).status()).toBe(400);
+    }
     expect((await request.put(`/api/tasks/${c3Run.task.id}/document`, {
       data: { condition: "C3" },
     })).status()).toBe(403);
@@ -77,6 +85,11 @@ test("MVP-1 isolates two token-assigned task runs and rejects condition tamperin
       expect(records.rows).toHaveLength(2);
       expect(records.rows.map((row) => row.condition)).toEqual(["C2", "C3"]);
       expect(records.rows.every((row) => row.notice_version === "synthetic-notice-v1" && row.notice_accepted_at)).toBe(true);
+      const policies = await client.query("SELECT s.condition, r.policy_version FROM task_runs r JOIN participant_sessions s ON s.id = r.session_id ORDER BY s.condition");
+      expect(policies.rows).toEqual([
+        { condition: "C2", policy_version: "synthetic-c2-v1" },
+        { condition: "C3", policy_version: "synthetic-c3-v1" },
+      ]);
     } finally { await client.end(); }
 
     await page.context().addCookies((await request.storageState()).cookies);

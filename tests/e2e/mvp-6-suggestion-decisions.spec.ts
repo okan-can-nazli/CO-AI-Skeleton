@@ -83,7 +83,7 @@ test("MVP-6 accepts a C3 suggestion decision only in its own session", async ({ 
     expect(started.status()).toBe(201);
     const runId = (await started.json()).taskRunId as string;
     const reply = await c3.post("/api/assistant", { data: {
-      version: 1, taskRunId: runId, clientMessageId: randomUUID(), text: "Help with synthetic room booking flow", hintLevel: 1,
+      version: 1, taskRunId: runId, clientMessageId: randomUUID(), text: "Help with synthetic room booking flow",
     } });
     expect(reply.status()).toBe(201);
     const replyId = (await reply.json()).assistantMessage.id as string;

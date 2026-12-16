@@ -19,13 +19,13 @@ async function startJourney(browser: Browser, baseURL: string, condition: Condit
     token, noticeAcknowledged: true, noticeVersion: "synthetic-notice-v1",
   } });
   expect(started.status()).toBe(201);
-  expect((await started.json()).condition).toBe(condition);
+  expect(await started.json()).not.toHaveProperty("condition");
 
   const workspace = await (await page.request.get("/api/workspace")).json();
-  expect(workspace.condition).toBe(condition);
+  expect(workspace).not.toHaveProperty("condition");
   expect(workspace.taskRun.stage).toBe("srs");
   expect(workspace.taskRun.modelConfig).toBe("fake-ai-v1");
-  expect(workspace.taskRun.policyVersion).toBe(condition === "C2" ? "synthetic-c2-v1" : "synthetic-c3-v1");
+  expect(workspace.taskRun).not.toHaveProperty("policyVersion");
   expect(workspace.document).toBeNull();
   const runId = workspace.taskRun.id as string;
   const taskId = workspace.task.id as string;
@@ -39,7 +39,7 @@ async function startJourney(browser: Browser, baseURL: string, condition: Condit
   await expect(page.getByTestId("acknowledged-revision")).toHaveText("Acknowledged revision 1");
 
   if (condition === "C3") {
-    await expect(page.getByLabel("Hint level")).toBeVisible();
+    await expect(page.getByLabel("Hint level")).toHaveCount(0);
     await page.getByRole("button", { name: "Task brief" }).click();
     await page.getByTestId("optional-plan").fill("Draft: a student requests equipment and staff record its return.");
     await page.getByRole("button", { name: "Save plan" }).click();
@@ -103,7 +103,7 @@ async function submitAndAssess(journey: Journey) {
   await page.getByRole("button", { name: "Start AI-free assessment" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Campus Event Registration System" })).toBeVisible();
   const assessment = await (await page.request.get("/api/workspace")).json();
-  expect(assessment.condition).toBe(condition);
+  expect(assessment).not.toHaveProperty("condition");
   expect(assessment.taskRun.stage).toBe("assessment");
   expect(assessment.taskRun.taskOrder).toBe(2);
   expect(assessment.taskRun.id).not.toBe(runId);

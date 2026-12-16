@@ -6,7 +6,7 @@ import { Workspace } from "@/components/workspace";
 type SessionInfo = {
   notice: { version: string; text: string };
   internalTestMode: boolean;
-  session: { participantId: string; condition: string; taskRunId: string } | null;
+  session: { participantId: string; taskRunId: string } | null;
 };
 
 export function SessionGate() {
