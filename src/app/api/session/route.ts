@@ -10,7 +10,6 @@ export async function GET(request: NextRequest) {
     internalTestMode: process.env.INTERNAL_TEST_MODE === "true",
     session: current ? {
       participantId: current.session.participantId,
-      condition: current.session.condition,
       taskRunId: current.run.id,
       noticeVersion: current.session.noticeVersion,
     } : null,
@@ -36,7 +35,7 @@ export async function POST(request: NextRequest) {
       body.token, body.noticeAcknowledged, body.noticeVersion, body.condition as string | undefined,
     );
     const response = NextResponse.json({
-      participantId: session.participantId, condition: session.condition,
+      participantId: session.participantId,
       taskRunId: run.id, noticeVersion: session.noticeVersion,
     }, { status: 201 });
     response.cookies.set(SESSION_COOKIE, secret, {

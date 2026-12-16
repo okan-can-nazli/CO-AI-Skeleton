@@ -9,9 +9,9 @@ export async function GET(request: NextRequest) {
   try {
     const current = await currentSession(request);
     if (!current) return NextResponse.json({ error: "Session required." }, { status: 401 });
-    const requestedCondition = request.nextUrl.searchParams.get("condition");
-    if (requestedCondition && requestedCondition !== current.session.condition) {
-      return NextResponse.json({ error: "Condition is pinned to this session." }, { status: 403 });
+    // Condition is assigned server-side and never exposed to or accepted from the participant client.
+    if (request.nextUrl.searchParams.has("condition")) {
+      return NextResponse.json({ error: "Condition is pinned to this session." }, { status: 400 });
     }
     const workspace = await getWorkspace(current.run.id);
 
@@ -24,7 +24,6 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       ...workspace,
-      condition: current.session.condition,
       document: workspace.document
         ? {
             ...workspace.document,

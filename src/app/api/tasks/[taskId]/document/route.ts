@@ -32,7 +32,7 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     }
 
     const input = JSON.parse(rawBody);
-    if ((input.condition !== undefined && input.condition !== current.session.condition) ||
+    if (input.condition !== undefined ||
         (input.taskRunId !== undefined && input.taskRunId !== current.run.id)) {
       return NextResponse.json({ error: "Session assignment cannot be changed." }, { status: 403 });
     }

@@ -39,7 +39,7 @@ export async function getWorkspace(runId: string) {
     id: run.id, taskId: run.taskId, stage: run.stage, taskOrder: run.taskOrder,
     protocolVersion: run.protocolVersion, scenario: run.scenario,
     templateId: run.templateId, templateVersion: run.templateVersion,
-    policyVersion: run.policyVersion, modelConfig: run.modelConfig, plan: run.plan,
+    modelConfig: run.modelConfig, plan: run.plan,
   };
   const documentRows = await db
     .select()

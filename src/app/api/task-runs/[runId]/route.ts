@@ -14,13 +14,12 @@ export async function GET(request: NextRequest, context: Context) {
   if ((await context.params).runId !== current.run.id) {
     return NextResponse.json({ error: "Task run not found." }, { status: 404 });
   }
-  const condition = request.nextUrl.searchParams.get("condition");
-  if (condition && condition !== current.session.condition) {
-    return NextResponse.json({ error: "Condition is pinned to this session." }, { status: 403 });
+  if (request.nextUrl.searchParams.has("condition")) {
+    return NextResponse.json({ error: "Condition is pinned to this session." }, { status: 400 });
   }
   const workspace = await getWorkspace(current.run.id);
   return NextResponse.json({
-    ...workspace, condition: current.session.condition,
+    ...workspace,
     participantId: current.session.participantId,
   });
 }
@@ -35,9 +34,8 @@ export async function PATCH(request: NextRequest, context: Context) {
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
-  if (typeof body.plan !== "string" || body.plan.length > 5000 ||
-      (body.condition !== undefined && body.condition !== current.session.condition)) {
-    return NextResponse.json({ error: "Invalid plan or condition." }, { status: 400 });
+  if (typeof body.plan !== "string" || body.plan.length > 5000 || body.condition !== undefined) {
+    return NextResponse.json({ error: "Invalid plan." }, { status: 400 });
   }
   const plan = body.plan;
   const locked = await db.transaction(async (tx) => {
